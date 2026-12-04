@@ -19,10 +19,16 @@ CHANGELOG: dict[str, VersionChanges] = {
         "added": [
             "Bash scrollback navigation with Shift+Up/Down and Shift+PageUp/PageDown.",
             "Counted and visual Vim motions, character search, bracket matching, direct line jumps, and redo.",
+            "Keyboard shortcuts for view navigation and common TODO and Scripts actions.",
+            "Terminal font zoom controls with F2/F3 and F4 reset where OSC 50 is supported.",
+            "Move files and folders within the Notes directory.",
+            "Retro monochrome theme with symbol-only controls and the requested ASCII logo.",
         ],
         "changed": [
             "Bash sessions start only when New session is selected.",
             "Vim motions preference is shared by Notes and Scripts and saved in the user configuration; Notes supports Ctrl+S saving.",
+            "Views load on first use and script discovery runs in a background worker to keep the interface responsive.",
+            "The retro theme replaces emoji icons with text symbols across the interface.",
         ],
         "fixed": [
             "Private ANSI graphic-rendition sequences no longer crash the embedded Bash terminal.",

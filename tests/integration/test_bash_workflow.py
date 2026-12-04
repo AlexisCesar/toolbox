@@ -3,6 +3,7 @@ from pathlib import Path
 from threading import Event
 
 import pytest
+from textual.css.query import NoMatches
 from textual import events
 from textual.widgets import Button, ContentSwitcher, Static
 
@@ -51,9 +52,12 @@ def test_bash_navigation_input_restart_and_shutdown(monkeypatch) -> None:
     async def workflow() -> None:
         app = ToolboxTUI()
         async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.press("b")
+            await wait_until(
+                lambda: _has_bash_view(app),
+            )
             bash = app.query_one(Bash)
             assert bash.session is None
-            await pilot.press("b")
             await pilot.pause()
             assert bash.session is None
             assert "Select New session" in str(
@@ -104,6 +108,14 @@ def test_bash_navigation_input_restart_and_shutdown(monkeypatch) -> None:
         assert second_session.finished.is_set()
 
     asyncio.run(workflow())
+
+
+def _has_bash_view(app: ToolboxTUI) -> bool:
+    try:
+        app.query_one(Bash)
+    except NoMatches:
+        return False
+    return True
 
 
 @pytest.mark.parametrize("size", [(80, 24), (100, 35)])

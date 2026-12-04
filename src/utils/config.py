@@ -7,7 +7,6 @@ from pathlib import Path
 
 import tomlkit
 
-from src.utils.calendar_feed import validate_feed_url
 from src.utils.gamification import (
     DEFAULT_GAMIFICATION_SETTINGS,
     DEFAULT_TITLE_CODE,
@@ -556,6 +555,8 @@ def _validate_transfer_section(section: str, value: object) -> None:
         if not isinstance(value["url"], str):
             raise ValueError("The 'calendar.url' setting must be text.")
         if value["url"]:
+            from src.utils.calendar_feed import validate_feed_url
+
             try:
                 value["url"] = validate_feed_url(value["url"])
             except ValueError as error:

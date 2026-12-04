@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 
 from src.views import my_projects as my_projects_module
 from src.utils.project_editor_dialog import EditorOption, ProjectEditorDialog
+from src.utils.themes import RETRO_THEME
 from src.views.my_projects import (
     MyProjects,
     ProjectSnapshot,
@@ -65,6 +66,22 @@ def test_open_action_remains_single_when_no_editors_are_detected(
 
     assert [row[3] for row in snapshot.rows] == ["▶ Open", "▶ Open"]
     assert snapshot.editors == ()
+
+
+def test_project_snapshot_uses_ascii_symbols_for_retro(tmp_path: Path, monkeypatch) -> None:
+    solution_project = tmp_path / "with-solution"
+    solution_project.mkdir()
+    (solution_project / "example.sln").touch()
+    folder_project = tmp_path / "without-solution"
+    folder_project.mkdir()
+    monkeypatch.setattr(my_projects_module, "find_installed_editors", lambda: ())
+
+    snapshot = load_project_snapshot(tmp_path, RETRO_THEME)
+
+    assert snapshot.rows == (
+        ("with-solution", "example.sln", "[SLN] Visual Studio Solution", "[>] Open"),
+        ("without-solution", "-", "[DIR] Folder (no .sln)", "[>] Open"),
+    )
 
 
 def test_vscode_detection_supports_insiders_command(monkeypatch) -> None:

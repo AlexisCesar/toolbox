@@ -13,6 +13,7 @@ from textual.widgets import Button, Label, Static
 from src.utils.config import config
 from src.utils.logger import Logger
 from src.utils.seasonal_theme import HALLOWEEN_THEME
+from src.utils.themes import RETRO_THEME, theme_icon
 
 
 REQUEST_TIMEOUT = 5
@@ -40,9 +41,6 @@ class HealthChecks(Static):
             id="health-checks-subtitle",
         )
         yield VerticalScroll(id="health-checks-entries")
-
-    async def on_mount(self) -> None:
-        await self.refresh_checks()
 
     async def on_show(self) -> None:
         self._active = True
@@ -112,7 +110,11 @@ class HealthChecks(Static):
         if not self._active or index in self._pending:
             return
         self._pending.add(index)
-        self.query_one(f"#health-status-{index}", Static).update("[yellow]\u23F3 CHECKING[/yellow]")
+        checking_icon = theme_icon(config.theme, "\u23F3", "[~]")
+        checking_status = f"{checking_icon} CHECKING"
+        if getattr(self.app, "theme", None) != RETRO_THEME:
+            checking_status = f"[yellow]{checking_status}[/yellow]"
+        self.query_one(f"#health-status-{index}", Static).update(checking_status)
         self.query_one(f"#health-detail-{index}", Static).update("Checking…")
         button = self.query_one(f"#health-check-now-{index}", Button)
         button.disabled = True
@@ -125,6 +127,8 @@ class HealthChecks(Static):
 
     def _down_status(self) -> str:
         """Render a failed check with seasonal iconography when enabled."""
+        if getattr(self.app, "theme", None) == RETRO_THEME:
+            return "[red][!] DOWN[/red]"
         if getattr(self.app, "theme", None) == HALLOWEEN_THEME:
             return "[red]\U0001FAA6 DOWN[/red]"
         return "[red]\u2716 DOWN[/red]"
@@ -134,7 +138,11 @@ class HealthChecks(Static):
             is_healthy, message, duration = await asyncio.to_thread(check_service, entry)
             if not self._active:
                 return
-            status = "[green]\u25CF UP[/green]" if is_healthy else self._down_status()
+            up_icon = theme_icon(config.theme, "\u25CF", "[+]")
+            if getattr(self.app, "theme", None) == RETRO_THEME:
+                status = f"{up_icon} UP" if is_healthy else "[!] DOWN"
+            else:
+                status = f"[green]{up_icon} UP[/green]" if is_healthy else self._down_status()
             self.query_one(f"#health-status-{index}", Static).update(status)
             checked_at = datetime.now().strftime("%H:%M:%S")
             self.query_one(f"#health-detail-{index}", Static).update(

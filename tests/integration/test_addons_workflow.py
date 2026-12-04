@@ -1,6 +1,7 @@
 import asyncio
 import json
 
+from textual.css.query import NoMatches
 from textual.coordinate import Coordinate
 from textual.widgets import Button, DataTable, Input, Label, ListView, Static
 
@@ -22,6 +23,18 @@ from src.views.addon_view import AddonView
 from src.views.bash import Bash
 
 
+async def wait_for_selector(pilot, app, selector: str) -> None:
+    for _ in range(100):
+        try:
+            app.query_one(selector)
+        except NoMatches:
+            await pilot.pause(0.05)
+        else:
+            await pilot.pause()
+            return
+    raise AssertionError(f"Selector {selector!r} was not mounted in time.")
+
+
 def test_sidebar_opens_addon_tab_and_shows_invalid_install_for_removal(
     monkeypatch,
     tmp_path,
@@ -41,7 +54,7 @@ def test_sidebar_opens_addon_tab_and_shows_invalid_install_for_removal(
             )
 
             app.action_select_view(12)
-            await pilot.pause()
+            await wait_for_selector(pilot, app, "#addon-view-status")
 
             assert app.query_one("#main-content-switcher").current == "addon-view"
             status = app.query_one("#addon-view-status", Static)
@@ -80,7 +93,7 @@ def test_install_and_remove_addon_refreshes_sidebar(monkeypatch, tmp_path) -> No
     async def check_install_and_remove() -> None:
         async with app.run_test(size=(140, 45)) as pilot:
             app.action_select_view(11)
-            await pilot.pause()
+            await wait_for_selector(pilot, app, "#addons-repository-url")
             app.query_one("#addons-repository-url", Input).value = (
                 "https://example.test/pomodoro.git"
             )
@@ -295,7 +308,7 @@ def test_recommended_addons_dialog_lists_entries_and_copies_repository(
     async def check_recommendations() -> None:
         async with app.run_test(size=(110, 40)) as pilot:
             app.action_select_view(11)
-            await pilot.pause()
+            await wait_for_selector(pilot, app, "#addons-recommended")
             await pilot.click("#addons-recommended")
             await pilot.pause(0.2)
 

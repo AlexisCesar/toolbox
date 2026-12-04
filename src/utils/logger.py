@@ -1,8 +1,10 @@
 import random
 from datetime import datetime
 
+from rich.text import Text
 from textual.widgets import RichLog
 from src.utils.seasonal_theme import CHRISTMAS_THEME, HALLOWEEN_THEME
+from src.utils.themes import RETRO_THEME
 
 
 HALLOWEEN_LOG_EMOJIS = (
@@ -50,5 +52,13 @@ class Logger:
             "WARN": "yellow",
             "ERROR": "red",
         }.get(level, "gray")
-        
+        if self.app.theme == RETRO_THEME:
+            log.write(
+                Text(
+                    f"[>] [{level} - {time}] {Text.from_markup(message).plain}",
+                    style="#d3d3d3",
+                )
+            )
+            return
+
         log.write(f"{emoji}[bold {log_level_style}][{level} - {time}] {message}")

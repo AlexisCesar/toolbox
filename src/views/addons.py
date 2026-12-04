@@ -61,7 +61,6 @@ class Addons(Static):
     def on_mount(self) -> None:
         table = self.query_one("#addons-table", DataTable)
         table.add_columns("Name", "ID", "Version", "Status")
-        self.refresh_list()
 
     def on_show(self) -> None:
         self.refresh_list()

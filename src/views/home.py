@@ -12,7 +12,7 @@ from src.utils.seasonal_theme import (
     is_halloween_season,
     is_theme_available,
 )
-from src.utils.themes import NETRUNNER_THEME
+from src.utils.themes import NETRUNNER_THEME, RETRO_THEME
 from src.utils.config import config
 from src.version import APP_VERSION, CHANGELOG, VersionChanges
 
@@ -27,11 +27,21 @@ LOGO_ASCII_ART = """[bold #ff5f00]
  |                 |
  |_________________| [/bold #ff5f00]"""
 
+RETRO_LOGO_ASCII_ART = """      .++..++.
+      ||    ||
+:#++*##########*++#:
+:#+######TT######+#:
+:W@@@@@@@||@@@@@@@W:
+:W@@@@@@@@@@@@@@@@W:
+:##################:"""
+
 INSTRUCTIONS = """[bold]Select an option from the sidebar to get started.[/bold]
 
 First time using the Toolbox? Configure your directories, log folders, health checks, theme and more on the [bold #5f5fff]Settings[/bold #5f5fff] tab.
 
 [bold]Tips:[/bold]
+
+- Use menu letter shortcuts, [bold]Ctrl+G[/bold] to focus the menu, [bold]F2/F3[/bold] to zoom in/out, and [bold]F4[/bold] to reset zoom.
 
 - Need to copy something from the screen such as logs? Hold down the [bold #5f5fff]SHIFT[/bold #5f5fff] key to select text from anywhere on the screen.
 
@@ -89,11 +99,19 @@ class Home(Static):
         seasonal_tips = []
         if is_halloween_season():
             seasonal_tips.append(
-                "- \U0001F383 The Halloween theme is available in Settings from October 1 through November 10."
+                (
+                    "- * The Halloween theme is available in Settings from October 1 through November 10."
+                    if theme_name == RETRO_THEME
+                    else "- \U0001F383 The Halloween theme is available in Settings from October 1 through November 10."
+                )
             )
         if is_christmas_season():
             seasonal_tips.append(
-                "- \U0001F384 The Christmas theme is available in Settings throughout December."
+                (
+                    "- * The Christmas theme is available in Settings throughout December."
+                    if theme_name == RETRO_THEME
+                    else "- \U0001F384 The Christmas theme is available in Settings throughout December."
+                )
             )
         instructions = INSTRUCTIONS
         if seasonal_tips:
@@ -104,10 +122,15 @@ class Home(Static):
             )
         if theme_name == NETRUNNER_THEME:
             instructions = instructions.replace("#5f5fff", "#ff3b5c")
+        elif theme_name == RETRO_THEME:
+            instructions = instructions.replace("#5f5fff", "#d3d3d3")
+            instructions = instructions.replace("- \U0001F41E", "- *")
         return instructions
 
     def logo_art(self, theme_name: str | None) -> str:
         """Add seasonal greetings directly after the toolbox base."""
+        if theme_name == RETRO_THEME:
+            return f"[bold #d3d3d3]{RETRO_LOGO_ASCII_ART}[/bold #d3d3d3]"
         if theme_name == HALLOWEEN_THEME:
             return LOGO_ASCII_ART.replace(
                 "|_________________| [/bold #ff5f00]",
@@ -125,6 +148,13 @@ class Home(Static):
         if theme_name == NETRUNNER_THEME:
             return LOGO_ASCII_ART.replace("#ff5f00", "#ff1744")
         return LOGO_ASCII_ART
+
+    def apply_theme(self, theme_name: str | None) -> None:
+        """Refresh the Home artwork and guidance when the theme changes."""
+        self.query_one("#ascii-art", Static).update(self.logo_art(theme_name))
+        self.query_one("#home-instructions", Static).update(
+            self.instructions(theme_name)
+        )
 
     def compose(self) -> ComposeResult:
         """Create the layout for the home view."""

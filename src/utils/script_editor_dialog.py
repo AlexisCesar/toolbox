@@ -7,6 +7,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Footer, Label, Static, TextArea
 
 from src.utils.config import config
+from src.utils.themes import theme_icon
 from src.utils.vim_motions import VimTextArea
 
 
@@ -63,7 +64,11 @@ class ScriptEditorDialog(ModalScreen[bool]):
                 id="script-editor-footer",
             ),
             Horizontal(
-                Button("\U0001F4BE Save", variant="success", id="script-editor-save"),
+                Button(
+                    theme_icon(config.theme, "\U0001F4BE Save", "[S] Save"),
+                    variant="success",
+                    id="script-editor-save",
+                ),
                 Button("Cancel", variant="error", id="script-editor-cancel"),
                 id="script-editor-buttons",
             ),

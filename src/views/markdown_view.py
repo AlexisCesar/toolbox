@@ -4,7 +4,9 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import MarkdownViewer, Static
 
+from src.utils.config import config
 from src.utils.logger import Logger
+from src.utils.themes import theme_icon
 from src.views.notes import Notes
 
 
@@ -44,8 +46,9 @@ class MarkdownPreview(Static):
         await markdown_viewer.document.update(content)
 
     def on_show(self) -> None:
-        label_text = f"Viewing file: \U0001F4C3 {self.current_file}"
+        icon = theme_icon(config.theme, chr(0x1F4C3), "[FILE]")
+        label_text = f"Viewing file: {icon} {self.current_file}"
         if not self.current_file:
-            label_text = "\U0001F4C3 No file selected. Open a file from the Notes menu."
+            label_text = f"{icon} No file selected. Open a file from the Notes menu."
 
         self.query_one("#select-file-label", Static).content = label_text

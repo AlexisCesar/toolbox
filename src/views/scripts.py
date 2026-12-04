@@ -29,6 +29,7 @@ from src.utils.sql_server import (
     execute_sql_server_script,
 )
 from src.utils.sql_server_dialog import SQLServerConnectionDialog, SQLServerResultDialog
+from src.utils.themes import theme_icon
 
 
 SCRIPT_TYPES = {
@@ -39,6 +40,18 @@ SCRIPT_TYPES = {
     ".bat": "Windows Batch Script",
     ".cmd": "Windows Command Script",
 }
+RETRO_SCRIPT_TYPES = {
+    ".py": "[PY] Python Script",
+    ".sh": "[SH] Shell Script",
+    ".sql": "[SQL] SQL",
+}
+
+
+def script_type_label(extension: str, theme_name: str | None = None) -> str:
+    """Return the script type with an icon that fits the active theme."""
+    standard = SCRIPT_TYPES.get(extension.lower(), "Unknown Type")
+    retro = RETRO_SCRIPT_TYPES.get(extension.lower(), standard)
+    return theme_icon(config.theme if theme_name is None else theme_name, standard, retro)
 
 
 @dataclass(frozen=True)
@@ -56,24 +69,47 @@ class ScriptEntry:
         return self.path.suffix.lower() == ".sql"
 
 
-def format_scripts_directory_label(scripts_dir: Path, depth: int) -> str:
-    label = f"Reading scripts from: 📂 {Path(scripts_dir).absolute()}"
+def format_scripts_directory_label(
+    scripts_dir: Path,
+    depth: int,
+    theme_name: str | None = None,
+) -> str:
+    icon = theme_icon(
+        config.theme if theme_name is None else theme_name,
+        "📂",
+        "[DIR]",
+    )
+    label = f"Reading scripts from: {icon} {Path(scripts_dir).absolute()}"
     if depth > 0:
         label += f" (with a depth of {depth} subfolders)"
     return label
 
 
-def format_script_display_name(script_path: Path, scripts_dir: Path) -> str:
+def format_script_display_name(
+    script_path: Path,
+    scripts_dir: Path,
+    theme_name: str | None = None,
+) -> str:
     """Format a script name with its nesting depth for legacy callers."""
     relative_path = Path(script_path).relative_to(scripts_dir)
     depth = len(relative_path.parts) - 1
     if depth == 0:
         return relative_path.name
-    return f"📁 ({depth}) {relative_path.name}"
+    icon = theme_icon(
+        config.theme if theme_name is None else theme_name,
+        "📁",
+        "[DIR]",
+    )
+    return f"{icon} ({depth}) {relative_path.name}"
 
 
 class Scripts(Static):
     """Browse scripts by folder, then run or inspect the selected script."""
+
+    BINDINGS = [
+        ("r", "run_selected", "Run selected script"),
+        ("o", "open_selected", "Open or edit selected script"),
+    ]
 
     def __init__(self, logger: Logger, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -116,18 +152,12 @@ class Scripts(Static):
                             )
 
     def on_mount(self) -> None:
-        self.logger.info("Initializing scripts.")
+        self.logger.info("Scripts view ready; script discovery runs when opened.")
         self.update_script_dir_label()
-        self.update_scripts_list()
-        if not self.scripts:
-            self.logger.warn("No scripts found in the directory.")
-        else:
-            self.logger.info(f"Scripts initialized with {len(self.scripts)} scripts.")
 
     def on_show(self) -> None:
-        search = self.query_one("#script-search", Input).value
         self.update_script_dir_label()
-        self.update_scripts_list(silent=True, query=search)
+        self.refresh_scripts(silent=True)
 
     def update_script_dir_label(self) -> None:
         self.query_one("#scripts-label", Static).update(
@@ -135,18 +165,90 @@ class Scripts(Static):
         )
 
     def update_scripts_list(self, silent: bool = False, query: str = "") -> None:
-        scripts_configs = self._load_script_configs(silent)
+        """Synchronously rebuild the script list for direct callers."""
+        self.scripts, diagnostics = self._discover_scripts(
+            config.scripts_dir,
+            config.scripts_depth,
+            silent,
+        )
+        self._log_discovery_diagnostics(diagnostics)
+        self._populate_list(query)
+
+    def refresh_scripts(
+        self,
+        silent: bool = False,
+        selected_script_id: str | None = None,
+    ) -> None:
+        """Discover scripts off the UI thread and refresh the visible list."""
+        self.run_worker(
+            self._refresh_scripts(silent, selected_script_id),
+            name="refresh-scripts",
+            group="refresh-scripts",
+            exclusive=True,
+        )
+
+    async def _refresh_scripts(
+        self,
+        silent: bool,
+        selected_script_id: str | None,
+    ) -> None:
         scripts_dir = config.scripts_dir
+        scripts_depth = config.scripts_depth
+        try:
+            scripts, diagnostics = await asyncio.to_thread(
+                self._discover_scripts,
+                scripts_dir,
+                scripts_depth,
+                silent,
+            )
+        except asyncio.CancelledError:
+            raise
+        except OSError as error:
+            self.logger.error(f"Could not scan scripts in {scripts_dir}: {error}")
+            scripts = {}
+            diagnostics = []
+
+        self.scripts = scripts
+        self._log_discovery_diagnostics(diagnostics)
+        current_query = self.query_one("#script-search", Input).value
+        self._populate_list(current_query)
+        if selected_script_id is not None:
+            option_list = self.query_one("#script-list", OptionList)
+            option_index = option_list.get_option_index(selected_script_id)
+            if option_index is not None:
+                option_list.highlighted = option_index
+                self._select_script(selected_script_id)
+
+        if not self.scripts:
+            if not silent:
+                self.logger.warn("No scripts found in the directory.")
+        else:
+            self.logger.info(f"Scripts initialized with {len(self.scripts)} scripts.")
+
+    def _log_discovery_diagnostics(
+        self,
+        diagnostics: list[tuple[str, str]],
+    ) -> None:
+        for level, message in diagnostics:
+            getattr(self.logger, level)(message)
+
+    def _discover_scripts(
+        self,
+        scripts_dir: Path,
+        depth: int,
+        silent: bool,
+    ) -> tuple[dict[str, ScriptEntry], list[tuple[str, str]]]:
+        scripts_configs, diagnostics = self._load_script_configs(scripts_dir, silent)
         script_files = sorted(
             (
                 path
-                for path in iter_script_files(scripts_dir, config.scripts_depth)
+                for path in iter_script_files(scripts_dir, depth)
                 if path.is_file()
             ),
             key=lambda path: path.relative_to(scripts_dir).as_posix().casefold(),
         )
 
-        self.scripts = {}
+        scripts: dict[str, ScriptEntry] = {}
         for script_path in script_files:
             relative_path = script_path.relative_to(scripts_dir).as_posix()
             script_config = scripts_configs.get(
@@ -158,31 +260,41 @@ class Scripts(Static):
                 else ""
             )
             script_id = relative_path
-            self.scripts[script_id] = ScriptEntry(
+            scripts[script_id] = ScriptEntry(
                 path=script_path,
                 relative_path=relative_path,
                 name=script_path.name,
-                script_type=SCRIPT_TYPES.get(script_path.suffix.lower(), "Unknown Type"),
+                script_type=script_type_label(script_path.suffix.lower()),
                 description=description,
             )
 
-        self._populate_list(query)
+        return scripts, diagnostics
 
-    def _load_script_configs(self, silent: bool) -> dict[str, object]:
-        config_path = config.scripts_dir / "scripts_configuration.toml"
+    def _load_script_configs(
+        self,
+        scripts_dir: Path,
+        silent: bool,
+    ) -> tuple[dict[str, object], list[tuple[str, str]]]:
+        config_path = scripts_dir / "scripts_configuration.toml"
         try:
             with config_path.open("rb") as config_file:
                 loaded = tomllib.load(config_file)
         except FileNotFoundError:
             if not silent:
-                self.logger.warn(
-                    "Scripts configurations file not found. Generate it in the Settings tab."
-                )
-            return {}
+                return {}, [
+                    (
+                        "warn",
+                        "Scripts configurations file not found. Generate it in the Settings tab.",
+                    )
+                ]
+            return {}, []
         except (OSError, tomllib.TOMLDecodeError) as error:
-            self.logger.error(f"Could not read scripts configuration: {error}")
-            return {}
-        return loaded if isinstance(loaded, dict) else {}
+            return {}, [
+                ("error", f"Could not read scripts configuration: {error}")
+            ]
+        if not isinstance(loaded, dict):
+            return {}, []
+        return loaded, []
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "script-search":
@@ -285,6 +397,22 @@ class Scripts(Static):
     def _scripts_root_name() -> str:
         scripts_dir = config.scripts_dir
         return scripts_dir.name or scripts_dir.anchor.rstrip("\\/") or scripts_dir.as_posix()
+
+    def action_run_selected(self) -> None:
+        """Run the selected script using its appropriate run action."""
+        script = self.selected_script
+        if script is None:
+            self.app.notify("Select a script first.", severity="warning")
+            return
+        button_id = "script-run-sql-server" if script.is_sql else "script-run"
+        self.query_one(f"#{button_id}", Button).press()
+
+    def action_open_selected(self) -> None:
+        """Open the selected script in the editor."""
+        if self.selected_script is None:
+            self.app.notify("Select a script first.", severity="warning")
+            return
+        self.query_one("#script-open-edit", Button).press()
 
     @on(Button.Pressed)
     def handle_action(self, event: Button.Pressed) -> None:
@@ -405,13 +533,10 @@ class Scripts(Static):
         self._refresh_script_list(script.relative_path)
 
     def _refresh_script_list(self, selected_script_id: str) -> None:
-        search = self.query_one("#script-search", Input).value
-        self.update_scripts_list(silent=True, query=search)
-        option_list = self.query_one("#script-list", OptionList)
-        option_index = option_list.get_option_index(selected_script_id)
-        if option_index is not None:
-            option_list.highlighted = option_index
-            self._select_script(selected_script_id)
+        self.refresh_scripts(
+            silent=True,
+            selected_script_id=selected_script_id,
+        )
 
     def execute_script_callback(self, result: ConfirmResult, script_path: Path) -> None:
         if result.confirmed:

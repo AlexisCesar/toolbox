@@ -1,5 +1,15 @@
+import asyncio
+from threading import get_ident
+from unittest.mock import Mock
+
 from src.utils.config import Config, iter_script_files
-from src.views.scripts import format_script_display_name, format_scripts_directory_label
+from src.utils.themes import RETRO_THEME
+from src.views.scripts import (
+    Scripts,
+    format_script_display_name,
+    format_scripts_directory_label,
+    script_type_label,
+)
 
 
 def test_script_files_respect_configured_depth(tmp_path) -> None:
@@ -43,3 +53,34 @@ def test_script_display_name_shows_subfolder_depth(tmp_path) -> None:
 
     assert format_script_display_name(root_script, tmp_path) == "hello.py"
     assert format_script_display_name(nested_script, tmp_path) == "\U0001F4C1 (2) hello.py"
+
+
+def test_retro_script_labels_use_ascii_symbols(tmp_path) -> None:
+    nested_script = tmp_path / "one" / "two" / "hello.py"
+
+    assert format_scripts_directory_label(tmp_path, 2, RETRO_THEME) == (
+        f"Reading scripts from: [DIR] {tmp_path.absolute()} "
+        "(with a depth of 2 subfolders)"
+    )
+    assert format_script_display_name(
+        nested_script,
+        tmp_path,
+        RETRO_THEME,
+    ) == "[DIR] (2) hello.py"
+    assert script_type_label(".py", RETRO_THEME) == "[PY] Python Script"
+    assert script_type_label(".sql", RETRO_THEME) == "[SQL] SQL"
+
+
+def test_scripts_refresh_discovers_files_off_the_ui_thread(monkeypatch) -> None:
+    view = Scripts(Mock())
+    main_thread = get_ident()
+    discovery_threads: list[int] = []
+    view._discover_scripts = lambda *_args: (discovery_threads.append(get_ident()) or {}, [])
+    view.query_one = Mock(return_value=Mock(value="report"))
+    view._populate_list = Mock()
+
+    asyncio.run(view._refresh_scripts(silent=True, selected_script_id=None))
+
+    assert len(discovery_threads) == 1
+    assert discovery_threads[0] != main_thread
+    view._populate_list.assert_called_once_with("report")

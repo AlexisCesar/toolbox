@@ -10,12 +10,14 @@ application: scripts, projects, notes, logs, health checks, TODOs, and more.
 - Run commands in a persistent Bash session.
 - Browse scripts, descriptions, and saved parameters; run SQL Server scripts.
 - Edit scripts and notes with optional Vim motions.
+- Move Notes files and folders within the configured Notes directory.
 - Find projects and open them with detected IDEs and editors.
 - Create and edit text files, and preview Markdown notes.
 - Browse logs by last-modified time and monitor HTTP endpoints or TCP connections.
 - Organize TODOs, hide completed items without deleting them, and use offline
   tools for common text and data tasks.
 - View calendar events and customize folders, themes, and health checks.
+- Choose the retro monochrome theme with its symbols-only navigation and ASCII logo.
 
 ## Quick start
 
@@ -72,9 +74,20 @@ The checked-in `config.toml` provides the initial defaults.
 - **Vim motions:** the Notes and Scripts editor toggles share a preference saved
   as `ui.vim_motions_enabled` in `config.override.toml`.
 
+## Keyboard shortcuts
+
+Switch views with **H** (Home), **B** (Bash), **T** (TODOs), **C** (Calendar),
+**S** (Scripts), **L** (Logs), **K** (Health Checkers), **N** (Notes), **M**
+(Markdown), **P** (My Projects), **U** (Utilities), **E** (Settings), or **G**
+(Addons). Press **Ctrl+G** to focus the sidebar.
+
+In TODOs, use **Ctrl+N** to add a task, **Ctrl+E** to edit, **Space** to toggle
+completion, **Delete** to delete, and **Ctrl+P** to pause or resume. In Scripts,
+press **R** to run the selected script or **O** to open it for editing.
+
 ## Calendar
 
-Open **Calendar** (shortcut **A**) to view today's appointments. Copy a private
+Open **Calendar** (shortcut **C**) to view today's appointments. Copy a private
 iCal subscription link from your calendar provider, paste it into Toolbox, and
 select **Subscribe**. The agenda is read-only and uses your computer's timezone.
 It includes recurring, all-day, and overnight events.
@@ -107,6 +120,10 @@ On Windows, Toolbox detects common Git for Windows Bash locations. Set
 Terminal emulation supports common ANSI output and keyboard input; advanced
 terminal protocols and mouse interaction inside terminal programs are not
 supported.
+
+Use **F2** and **F3** to zoom the terminal font in or out while Toolbox is open,
+and **F4** to restore the starting size. This uses the xterm OSC 50 font
+operation; terminals that do not allow font operations may ignore these keys.
 
 ## Development
 

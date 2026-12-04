@@ -37,10 +37,19 @@ from src.utils.todo_store import (
     remove_todo,
     set_completed,
 )
+from src.utils.themes import RETRO_THEME, theme_icon
 
 
 class Todos(Static):
     """Create, edit, and track TODO items with local persistent storage."""
+
+    BINDINGS = [
+        ("ctrl+n", "add", "New task"),
+        ("ctrl+e", "edit", "Edit task"),
+        ("space", "toggle_completed", "Toggle done"),
+        ("delete", "delete", "Delete task"),
+        ("ctrl+p", "toggle_paused", "Pause or resume"),
+    ]
 
     def __init__(
         self,
@@ -68,33 +77,53 @@ class Todos(Static):
                 yield ProgressBar(total=1, show_eta=False, id="todos-progress")
             yield DataTable(id="todos-table", zebra_stripes=True, cursor_type="row")
             with HorizontalScroll(id="todos-controls"):
-                yield Button("\u2795 New task", id="todos-add", flat=True, classes="icon-button")
-                yield Button("\u21B3 Sub-item", id="todos-add-child", flat=True, classes="icon-button")
-                yield Button("\U0000270F Edit", id="todos-edit", flat=True, classes="icon-button")
-                yield Button("\u2705 Done", id="todos-toggle", flat=True, classes="icon-button")
                 yield Button(
-                    "\u23F8 Pause",
+                    theme_icon(config.theme, "\u2795 New task", "[+] New task"),
+                    id="todos-add",
+                    flat=True,
+                    classes="icon-button",
+                )
+                yield Button(
+                    theme_icon(config.theme, "\u21B3 Sub-item", "[>] Sub-item"),
+                    id="todos-add-child",
+                    flat=True,
+                    classes="icon-button",
+                )
+                yield Button(
+                    theme_icon(config.theme, "\U0000270F Edit", "[E] Edit"),
+                    id="todos-edit",
+                    flat=True,
+                    classes="icon-button",
+                )
+                yield Button(
+                    theme_icon(config.theme, "\u2705 Done", "[x] Done"),
+                    id="todos-toggle",
+                    flat=True,
+                    classes="icon-button",
+                )
+                yield Button(
+                    theme_icon(config.theme, "\u23F8 Pause", "[||] Pause"),
                     tooltip="Pause or resume the selected item",
                     id="todos-pause",
                     flat=True,
                     classes="icon-button",
                 )
                 yield Button(
-                    "\u274C Delete",
+                    theme_icon(config.theme, "\u274C Delete", "[-] Delete"),
                     variant="error",
                     id="todos-delete",
                     flat=True,
                     classes="icon-button",
                 )
                 yield Button(
-                    "\u2B06 Move up",
+                    theme_icon(config.theme, "\u2B06 Move up", "[^] Move up"),
                     tooltip="Move the selected item up",
                     id="todos-up",
                     flat=True,
                     classes="icon-button",
                 )
                 yield Button(
-                    "\u2B07 Move down",
+                    theme_icon(config.theme, "\u2B07 Move down", "[v] Move down"),
                     tooltip="Move the selected item down",
                     id="todos-down",
                     flat=True,
@@ -126,8 +155,27 @@ class Todos(Static):
             )
 
     def on_show(self) -> None:
-        """Refresh seasonal priority markers when returning to the TODO list."""
+        """Refresh theme-specific symbols when returning to the TODO list."""
+        self._refresh_theme_icons()
         self.refresh_table()
+
+    def _refresh_theme_icons(self) -> None:
+        """Update toolbar labels after a theme change."""
+        theme_name = self.app.theme if self.is_attached else config.theme
+        labels = {
+            "todos-add": ("\u2795 New task", "[+] New task"),
+            "todos-add-child": ("\u21B3 Sub-item", "[>] Sub-item"),
+            "todos-edit": ("\U0000270F Edit", "[E] Edit"),
+            "todos-toggle": ("\u2705 Done", "[x] Done"),
+            "todos-pause": ("\u23F8 Pause", "[||] Pause"),
+            "todos-delete": ("\u274C Delete", "[-] Delete"),
+            "todos-up": ("\u2B06 Move up", "[^] Move up"),
+            "todos-down": ("\u2B07 Move down", "[v] Move down"),
+        }
+        for button_id, (standard, retro) in labels.items():
+            self.query_one(f"#{button_id}", Button).label = theme_icon(
+                theme_name, standard, retro
+            )
 
     def load_items(self) -> None:
         """Read persisted tasks once the view is attached to the app."""
@@ -150,7 +198,9 @@ class Todos(Static):
 
         for item in self.visible_items:
             is_sub_item = item.parent_id is not None
-            title = f"  \u21B3 {item.title}" if is_sub_item else item.title
+            theme_name = self.app.theme if self.is_attached else config.theme
+            title_icon = theme_icon(theme_name, "\u21B3", "[>]")
+            title = f"  {title_icon} {item.title}" if is_sub_item else item.title
             description_indent = "    " if is_sub_item else ""
             description = item.description.replace("\n", f"\n{description_indent}")
             task_label = (
@@ -159,20 +209,27 @@ class Todos(Static):
                 else title
             )
             if item.completed:
-                status = "\u2713 Done"
+                status = theme_icon(theme_name, "\u2713 Done", "[x] Done")
             elif item.paused:
-                status = "\u2161 Paused"
+                status = theme_icon(theme_name, "\u2161 Paused", "[||] Paused")
             else:
-                status = "\u25CB Pending"
-            priority_emoji = "\U0001F480" if (
-                item.priority == "high"
-                and getattr(self.app, "theme", None) == HALLOWEEN_THEME
-            ) else "\U0001F534"
-            priority_text = {
-                "low": Text("\U0001F7E2 Low", style="green"),
-                "medium": Text("\U0001F7E1 Medium", style="yellow"),
-                "high": Text(f"{priority_emoji} High", style="red"),
-            }[item.priority]
+                status = theme_icon(theme_name, "\u25CB Pending", "[ ] Pending")
+            if theme_name == RETRO_THEME:
+                priority_text = Text(
+                    {"low": "[+] Low", "medium": "[=] Medium", "high": "[!] High"}[
+                        item.priority
+                    ]
+                )
+            else:
+                priority_emoji = "\U0001F480" if (
+                    item.priority == "high"
+                    and theme_name == HALLOWEEN_THEME
+                ) else "\U0001F534"
+                priority_text = {
+                    "low": Text("\U0001F7E2 Low", style="green"),
+                    "medium": Text("\U0001F7E1 Medium", style="yellow"),
+                    "high": Text(f"{priority_emoji} High", style="red"),
+                }[item.priority]
             try:
                 created = datetime.fromisoformat(item.created_at).astimezone().strftime("%Y-%m-%d %H:%M")
             except ValueError:

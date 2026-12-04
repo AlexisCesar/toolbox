@@ -24,9 +24,6 @@ class Logs(Static):
         )
         yield VerticalScroll(id="logs-entries")
 
-    async def on_mount(self) -> None:
-        await self.refresh_logs()
-
     async def on_show(self) -> None:
         await self.refresh_logs()
 

@@ -14,6 +14,7 @@ from textual.widgets import DataTable, Static
 from src.utils.config import config
 from src.utils.logger import Logger
 from src.utils.project_editor_dialog import EditorOption, ProjectEditorDialog
+from src.utils.themes import theme_icon
 
 
 ProjectRow = tuple[str, str, str, str]
@@ -294,8 +295,12 @@ def find_installed_editors() -> tuple[EditorOption, ...]:
     return tuple(editors)
 
 
-def load_project_snapshot(projects_dir: Path) -> ProjectSnapshot:
+def load_project_snapshot(
+    projects_dir: Path,
+    theme_name: str | None = None,
+) -> ProjectSnapshot:
     """Read project folders and detect installed IDEs without touching the UI."""
+    theme_name = config.theme if theme_name is None else theme_name
     editors = find_installed_editors()
     if not projects_dir.exists() or not projects_dir.is_dir():
         return ProjectSnapshot(
@@ -317,13 +322,28 @@ def load_project_snapshot(projects_dir: Path) -> ProjectSnapshot:
                     (
                         entry.name,
                         sln.name,
-                        "🏗️ Visual Studio Solution",
-                        "▶ Open",
+                        theme_icon(
+                            theme_name,
+                            "🏗️ Visual Studio Solution",
+                            "[SLN] Visual Studio Solution",
+                        ),
+                        theme_icon(theme_name, "▶ Open", "[>] Open"),
                     )
                     for sln in sln_files
                 )
             else:
-                rows.append((entry.name, "-", "📂 Folder (no .sln)", "▶ Open"))
+                rows.append(
+                    (
+                        entry.name,
+                        "-",
+                        theme_icon(
+                            theme_name,
+                            "📂 Folder (no .sln)",
+                            "[DIR] Folder (no .sln)",
+                        ),
+                        theme_icon(theme_name, "▶ Open", "[>] Open"),
+                    )
+                )
     except OSError as error:
         return ProjectSnapshot(
             (),
@@ -353,7 +373,8 @@ class MyProjects(Static):
 
     def refresh_projects(self) -> None:
         self.query_one("#projects-label", Static).content = (
-            f"Reading projects from: 📂 {config.projects_dir.absolute()}"
+            f"Reading projects from: {theme_icon(config.theme, '📂', '[DIR]')} "
+            f"{config.projects_dir.absolute()}"
         )
         self.run_worker(
             self._load_projects(),
@@ -363,8 +384,14 @@ class MyProjects(Static):
         )
 
     async def _load_projects(self) -> None:
+        projects_dir = config.projects_dir
+        theme_name = config.theme
         try:
-            snapshot = await asyncio.to_thread(load_project_snapshot, config.projects_dir)
+            snapshot = await asyncio.to_thread(
+                load_project_snapshot,
+                projects_dir,
+                theme_name,
+            )
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -396,7 +423,8 @@ class MyProjects(Static):
 
     @on(DataTable.CellSelected)
     def handle_cell_click(self, event: DataTable.CellSelected) -> None:
-        if str(event.value).strip() != "▶ Open":
+        open_label = theme_icon(config.theme, "▶ Open", "[>] Open")
+        if str(event.value).strip() != open_label:
             return
 
         table = self.query_one("#projects-datatable", DataTable)
