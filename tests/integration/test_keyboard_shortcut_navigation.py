@@ -47,3 +47,19 @@ def test_navigation_sidebar_and_view_action_shortcuts(monkeypatch, tmp_path) -> 
             assert sidebar.has_focus
 
     asyncio.run(check_shortcuts())
+
+
+def test_focus_highlight_tracks_keyboard_and_mouse_input() -> None:
+    app = ToolboxTUI()
+
+    async def check_focus_mode() -> None:
+        async with app.run_test(size=(120, 40)) as pilot:
+            assert not app.has_class("keyboard-mode")
+
+            await pilot.press("ctrl+g")
+            assert app.has_class("keyboard-mode")
+
+            await pilot.click("#sidebar-list")
+            assert not app.has_class("keyboard-mode")
+
+    asyncio.run(check_focus_mode())

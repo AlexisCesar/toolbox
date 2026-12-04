@@ -10,6 +10,7 @@ import psutil
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.css.query import NoMatches
+from textual.events import Key, MouseDown
 from textual.theme import Theme
 from textual.containers import Container, Horizontal, Vertical
 from textual.widget import Widget
@@ -375,6 +376,14 @@ class ToolboxTUI(App):
             group="update-check",
             exclusive=True,
         )
+
+    def on_key(self, event: Key) -> None:
+        """Show focus styling after the user interacts with the keyboard."""
+        self.add_class("keyboard-mode")
+
+    def on_mouse_down(self, event: MouseDown) -> None:
+        """Hide keyboard focus styling after the user interacts with the mouse."""
+        self.remove_class("keyboard-mode")
 
     async def _check_for_updates(self) -> None:
         """Check GitHub in a background thread and update Home when needed."""

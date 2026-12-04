@@ -26,7 +26,7 @@
 }
 
 #profile-status:hover,
-#profile-status:focus {
+.keyboard-mode #profile-status:focus {
     background: $surface;
 }
 
@@ -52,26 +52,26 @@
 }
 
 /* Keep the keyboard focus location visible while tabbing through controls. */
-#sidebar-list:focus {
+.keyboard-mode #sidebar-list:focus {
     border: round $accent;
 }
 
-#sidebar-list:focus .sidebar-item.--highlight {
+.keyboard-mode #sidebar-list:focus .sidebar-item.--highlight {
     background: $boost;
     text-style: bold;
 }
 
-DataTable:focus,
-OptionList:focus,
-Input:focus,
-Select:focus,
-TextArea:focus,
-DirectoryTree:focus {
+.keyboard-mode DataTable:focus,
+.keyboard-mode OptionList:focus,
+.keyboard-mode Input:focus,
+.keyboard-mode Select:focus,
+.keyboard-mode TextArea:focus,
+.keyboard-mode DirectoryTree:focus {
     border: round $accent;
 }
 
-Button:focus,
-Checkbox:focus {
+.keyboard-mode Button:focus,
+.keyboard-mode Checkbox:focus {
     background: $boost;
 }
 
@@ -138,7 +138,7 @@ Footer {
     overflow: hidden hidden;
 }
 
-#bash-terminal:focus {
+.keyboard-mode #bash-terminal:focus {
     border: round $accent;
 }
 
@@ -230,7 +230,7 @@ Footer {
     text-style: bold;
 }
 
-#scripts-browser OptionList:focus {
+.keyboard-mode #scripts-browser OptionList:focus {
     border: round $accent;
 }
 
@@ -439,7 +439,7 @@ ScriptDescriptionDialog {
     text-style: bold;
 }
 
-#utilities-browser OptionList:focus {
+.keyboard-mode #utilities-browser OptionList:focus {
     border: round $accent;
 }
 
@@ -1737,18 +1737,62 @@ MoveNoteDialog {
     color: #d3d3d3;
 }
 
-.retro-theme #settings-logs-add,
-.retro-theme #settings-logs-edit,
-.retro-theme #settings-services-add,
-.retro-theme #settings-services-edit {
-    background: #333333;
-    color: #d3d3d3;
+.retro-theme Button {
+    background: #111111 !important;
+    color: #d3d3d3 !important;
+    border: round #737373 !important;
 }
 
-.retro-theme #settings-logs-add:hover,
-.retro-theme #settings-logs-edit:hover,
-.retro-theme #settings-services-add:hover,
-.retro-theme #settings-services-edit:hover {
-    background: #555555;
-    color: #f0f0f0;
+.retro-theme Button:hover {
+    background: #333333 !important;
+    color: #f0f0f0 !important;
+    border: round #a0a0a0 !important;
+}
+
+.retro-theme Button.-active {
+    background: #222222 !important;
+    color: #f0f0f0 !important;
+    border: round #a0a0a0 !important;
+}
+
+.retro-theme Button:disabled {
+    background: #111111 !important;
+    color: #737373 !important;
+    border: round #4a4a4a !important;
+}
+
+.keyboard-mode.retro-theme Button:focus {
+    background: #333333 !important;
+    color: #ffffff !important;
+    border: round #d3d3d3 !important;
+}
+
+.retro-theme #settings-config-transfer-buttons Button {
+    width: 10;
+    min-width: 10;
+}
+
+.retro-theme #bash-controls Button {
+    width: 16;
+    min-width: 16;
+}
+
+.retro-theme Select > SelectCurrent {
+    background: #111111;
+    color: #d3d3d3;
+    border: round #737373;
+}
+
+.retro-theme Select:focus > SelectCurrent {
+    border: round #737373;
+}
+
+.keyboard-mode.retro-theme Select:focus > SelectCurrent {
+    border: round #d3d3d3;
+}
+
+.retro-theme SelectOverlay {
+    background: #111111;
+    color: #d3d3d3;
+    border: round #737373;
 }

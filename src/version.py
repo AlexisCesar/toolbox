@@ -12,23 +12,24 @@ class VersionChanges(TypedDict, total=False):
     fixed: list[str]
 
 
-APP_VERSION = "0.6.1"
+APP_VERSION = "0.7.0"
 
 CHANGELOG: dict[str, VersionChanges] = {
-    "0.6.2": {
+    "0.7.0": {
+        "date": "2026-12-04",
         "added": [
-            "Bash scrollback navigation with Shift+Up/Down and Shift+PageUp/PageDown.",
-            "Counted and visual Vim motions, character search, bracket matching, direct line jumps, and redo.",
+            "Bash scrollback paging with Shift+Up/Down and Shift+PageUp/PageDown.",
+            "Vim motions for visual selection, character search, bracket matching, line jumps, and redo.",
             "Keyboard shortcuts for view navigation and common TODO and Scripts actions.",
-            "Terminal font zoom controls with F2/F3 and F4 reset where OSC 50 is supported.",
+            "Terminal font zoom controls with F2/F3 and F4 reset on terminals that support OSC 50.",
             "Move files and folders within the Notes directory.",
-            "Retro monochrome theme with symbol-only controls and the requested ASCII logo.",
+            "Retro monochrome theme with symbol-only controls and consistent button and dropdown borders.",
         ],
         "changed": [
             "Bash sessions start only when New session is selected.",
-            "Vim motions preference is shared by Notes and Scripts and saved in the user configuration; Notes supports Ctrl+S saving.",
+            "Vim motions preference is shared by Notes and Scripts and saved in user configuration; Notes supports Ctrl+S saving.",
             "Views load on first use and script discovery runs in a background worker to keep the interface responsive.",
-            "The retro theme replaces emoji icons with text symbols across the interface.",
+            "Keyboard focus highlighting follows keyboard input, and the shared ASCII logo appears in every theme.",
         ],
         "fixed": [
             "Private ANSI graphic-rendition sequences no longer crash the embedded Bash terminal.",

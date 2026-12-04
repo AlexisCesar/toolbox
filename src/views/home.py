@@ -17,17 +17,7 @@ from src.utils.config import config
 from src.version import APP_VERSION, CHANGELOG, VersionChanges
 
 
-LOGO_ASCII_ART = """[bold #ff5f00]
-         ___
-  ______//_\\\\______
- /                 \\
-|________ _ ________|
- |       |_|       |
- |                 |
- |                 |
- |_________________| [/bold #ff5f00]"""
-
-RETRO_LOGO_ASCII_ART = """      .++..++.
+LOGO_ASCII_ART = """      .++..++.
       ||    ||
 :#++*##########*++#:
 :#+######TT######+#:
@@ -128,26 +118,25 @@ class Home(Static):
         return instructions
 
     def logo_art(self, theme_name: str | None) -> str:
-        """Add seasonal greetings directly after the toolbox base."""
-        if theme_name == RETRO_THEME:
-            return f"[bold #d3d3d3]{RETRO_LOGO_ASCII_ART}[/bold #d3d3d3]"
+        """Return the shared ASCII logo with theme colors and seasonal greetings."""
+        color = "#ff5f00"
+        greeting = ""
+        greeting_color = "#888888"
         if theme_name == HALLOWEEN_THEME:
-            return LOGO_ASCII_ART.replace(
-                "|_________________| [/bold #ff5f00]",
-                "|_________________|[/bold #ff5f00] [#888888]"
-                "\U0001F9DB Witching you a spooktacular Halloween![/#888888]",
-            )
-        if theme_name == CHRISTMAS_THEME:
-            return LOGO_ASCII_ART.replace(
-                "[bold #ff5f00]", "[bold #f8fafc]", 1
-            ).replace(
-                "|_________________| [/bold #ff5f00]",
-                "|_________________|[/bold #f8fafc] [#d1fae5]"
-                "\U0001F381 Wishing you a Merry Christmas![/#d1fae5]",
-            )
-        if theme_name == NETRUNNER_THEME:
-            return LOGO_ASCII_ART.replace("#ff5f00", "#ff1744")
-        return LOGO_ASCII_ART
+            greeting = "\U0001F9DB Witching you a spooktacular Halloween!"
+        elif theme_name == CHRISTMAS_THEME:
+            color = "#f8fafc"
+            greeting_color = "#d1fae5"
+            greeting = "\U0001F381 Wishing you a Merry Christmas!"
+        elif theme_name == NETRUNNER_THEME:
+            color = "#ff1744"
+        elif theme_name == RETRO_THEME:
+            color = "#d3d3d3"
+
+        logo = f"[bold {color}]{LOGO_ASCII_ART}[/bold {color}]"
+        if greeting:
+            logo += f" [{greeting_color}]{greeting}[/{greeting_color}]"
+        return logo
 
     def apply_theme(self, theme_name: str | None) -> None:
         """Refresh the Home artwork and guidance when the theme changes."""

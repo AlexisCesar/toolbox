@@ -2,8 +2,9 @@ from unittest.mock import MagicMock
 
 from textual.widgets import DirectoryTree
 
-from src.utils.themes import RETRO_THEME, theme_icon
-from src.views.home import Home, RETRO_LOGO_ASCII_ART
+from src.utils.seasonal_theme import CHRISTMAS_THEME, HALLOWEEN_THEME
+from src.utils.themes import NETRUNNER_THEME, RETRO_THEME, theme_icon
+from src.views.home import Home, LOGO_ASCII_ART
 from src.views.notes import Notes, NotesDirectoryTree
 
 
@@ -16,11 +17,24 @@ def test_theme_icon_uses_symbols_only_for_the_retro_theme() -> None:
 def test_retro_home_art_and_guidance_use_ascii_symbols() -> None:
     home = Home()
 
-    assert all(character.isascii() for character in RETRO_LOGO_ASCII_ART)
+    assert all(character.isascii() for character in LOGO_ASCII_ART)
     assert chr(0x1F41E) not in home.instructions(RETRO_THEME)
     assert "Ctrl+G" in home.instructions(RETRO_THEME)
     assert "F2/F3" in home.instructions(RETRO_THEME)
     assert "F4" in home.instructions(RETRO_THEME)
+
+
+def test_home_uses_the_shared_ascii_logo_for_every_theme() -> None:
+    home = Home()
+    for theme_name in (
+        None,
+        RETRO_THEME,
+        NETRUNNER_THEME,
+        HALLOWEEN_THEME,
+        CHRISTMAS_THEME,
+    ):
+        artwork = home.logo_art(theme_name)
+        assert all(line in artwork for line in LOGO_ASCII_ART.splitlines())
 
 
 def test_notes_use_ascii_symbols_for_retro_and_restore_standard_tree_icons() -> None:
