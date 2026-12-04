@@ -33,8 +33,12 @@ def test_todo_screen_creates_sub_item_and_completes_it_with_parent(
     async def exercise_workflow() -> None:
         async with app.run_test(size=(160, 45)) as pilot:
             app.action_select_view(2)
-            await pilot.pause()
-            assert app.query_one("#main-content-switcher", ContentSwitcher).current == "todos-view"
+            switcher = app.query_one("#main-content-switcher", ContentSwitcher)
+            for _ in range(100):
+                if switcher.current == "todos-view":
+                    break
+                await pilot.pause(0.05)
+            assert switcher.current == "todos-view"
 
             await pilot.click("#todos-add")
             await pilot.pause()

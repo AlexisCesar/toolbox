@@ -58,6 +58,15 @@ def character_style(character: Char) -> Style:
 
 
 class TerminalScreen(pyte.HistoryScreen):
+    def select_graphic_rendition(self, *attrs: int, private: bool = False) -> None:
+        # pyte.Stream passes ``private=True`` for every private CSI sequence,
+        # but pyte.Screen's SGR handler doesn't accept that keyword. Private
+        # SGR sequences aren't standard, so ignore them instead of crashing
+        # the terminal parser (for example, when Vim emits one).
+        if private:
+            return
+        super().select_graphic_rendition(*attrs)
+
     def after_event(self, event: str) -> None:
         # pyte 0.8.2 mutates row dictionaries while trimming restored history
         # after a resize. Trim using a snapshot before its pagination hook.
@@ -88,6 +97,7 @@ class BashTerminal(Widget, can_focus=True):
         self.terminal_screen = TerminalScreen(80, 24, history=2000)
         self.terminal_screen.write_process_input = self._send_input
         self.stream = pyte.Stream(self.terminal_screen)
+        self._scrollback_offset = 0
 
     def _send_input(self, text: str) -> None:
         self.post_message(self.Input(text))
@@ -95,15 +105,22 @@ class BashTerminal(Widget, can_focus=True):
     def reset_terminal(self) -> None:
         self.terminal_screen.reset()
         self.stream = pyte.Stream(self.terminal_screen)
+        self._scrollback_offset = 0
         self.refresh()
 
     def feed(self, text: str) -> None:
         self.stream.feed(text)
+        self._scrollback_offset = min(
+            self._scrollback_offset, len(self.terminal_screen.history.top)
+        )
         self.refresh()
 
     def on_resize(self, event: events.Resize) -> None:
         rows, columns = max(1, self.content_size.height), max(1, self.content_size.width)
         self.terminal_screen.resize(lines=rows, columns=columns)
+        self._scrollback_offset = min(
+            self._scrollback_offset, len(self.terminal_screen.history.top)
+        )
         self.post_message(self.Resized(rows, columns))
 
     def on_focus(self) -> None:
@@ -117,8 +134,10 @@ class BashTerminal(Widget, can_focus=True):
         event.prevent_default()
         if event.key == "ctrl+g":
             self.app.query_one("#sidebar-list").focus()
+        elif event.key in {"shift+up", "shift+down"}:
+            self._scroll_history(event.key == "shift+up", lines=1)
         elif event.key in {"shift+pageup", "shift+pagedown"}:
-            self._scroll_history(event.key == "shift+pageup")
+            self._scroll_history(event.key == "shift+pageup", lines=self.terminal_screen.lines)
         else:
             self.terminal_screen.before_event("input")
             self._send_input(key_sequence(event.key, event.character))
@@ -139,9 +158,17 @@ class BashTerminal(Widget, can_focus=True):
         event.stop()
         self._scroll_history(False)
 
-    def _scroll_history(self, up: bool) -> None:
-        screen = self.terminal_screen
-        (screen.prev_page if up else screen.next_page)()
+    def _scroll_history(self, up: bool, lines: int | None = None) -> None:
+        self._scroll_history_by(
+            up, self.terminal_screen.lines if lines is None else lines
+        )
+
+    def _scroll_history_by(self, up: bool, lines: int) -> None:
+        history_size = len(self.terminal_screen.history.top)
+        if up:
+            self._scrollback_offset = min(history_size, self._scrollback_offset + lines)
+        else:
+            self._scrollback_offset = max(0, self._scrollback_offset - lines)
         self.refresh()
 
     def render_line(self, y: int) -> Strip:
@@ -152,10 +179,14 @@ class BashTerminal(Widget, can_focus=True):
         text: list[str] = []
         segment_style: Style | None = None
         cursor = screen.cursor
+        row = self._visible_row(y)
         for x in range(screen.columns):
-            character = screen.buffer[y][x]
+            character = row[x]
             style = self.rich_style + character_style(character)
-            if self.has_focus and not cursor.hidden and (x, y) == (cursor.x, cursor.y):
+            if (
+                self._scrollback_offset == 0 and self.has_focus and not cursor.hidden
+                and (x, y) == (cursor.x, cursor.y)
+            ):
                 style += Style(reverse=True)
             if segment_style is not None and style != segment_style:
                 segments.append(Segment("".join(text), segment_style))
@@ -165,3 +196,15 @@ class BashTerminal(Widget, can_focus=True):
         if text and segment_style is not None:
             segments.append(Segment("".join(text), segment_style))
         return Strip(segments, screen.columns).crop_extend(0, self.size.width, self.rich_style)
+
+    def _visible_row(self, y: int) -> dict[int, Char]:
+        """Return a row from scrollback plus the live screen at the current offset."""
+        screen = self.terminal_screen
+        history = list(screen.history.top)
+        offset = min(self._scrollback_offset, len(history))
+        start = len(history) - offset
+        row_index = start + y
+        if row_index < len(history):
+            return history[row_index]
+        buffer_index = row_index - len(history)
+        return screen.buffer[min(buffer_index, screen.lines - 1)]

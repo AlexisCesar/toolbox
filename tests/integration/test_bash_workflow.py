@@ -3,6 +3,7 @@ from pathlib import Path
 from threading import Event
 
 import pytest
+from textual.css.query import NoMatches
 from textual import events
 from textual.widgets import Button, ContentSwitcher, Static
 
@@ -51,11 +52,24 @@ def test_bash_navigation_input_restart_and_shutdown(monkeypatch) -> None:
     async def workflow() -> None:
         app = ToolboxTUI()
         async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.press("b")
+            await wait_until(
+                lambda: _has_bash_view(app),
+            )
             bash = app.query_one(Bash)
             assert bash.session is None
-            await pilot.press("b")
             await pilot.pause()
+            assert bash.session is None
+            assert "Select New session" in str(
+                app.query_one("#bash-status", Static).content
+            )
+            assert "Space: next page in pagers" in str(
+                app.query_one("#bash-subtitle", Static).content
+            )
+            assert app.query_one("#bash-start", Button).has_focus
+            await pilot.click("#bash-start")
             await wait_until(lambda: "Running:" in str(app.query_one("#bash-status", Static).content))
+            await pilot.pause()
             terminal = app.query_one(BashTerminal)
             assert terminal.has_focus
             first_session = bash.session
@@ -96,6 +110,14 @@ def test_bash_navigation_input_restart_and_shutdown(monkeypatch) -> None:
     asyncio.run(workflow())
 
 
+def _has_bash_view(app: ToolboxTUI) -> bool:
+    try:
+        app.query_one(Bash)
+    except NoMatches:
+        return False
+    return True
+
+
 @pytest.mark.parametrize("size", [(80, 24), (100, 35)])
 def test_bash_fits_the_main_panel_at_typical_terminal_sizes(monkeypatch, size) -> None:
     monkeypatch.setattr("src.views.bash.BashSession", FakeSession)
@@ -125,6 +147,7 @@ def test_bash_startup_error_is_visible_and_can_be_retried(monkeypatch) -> None:
         app = ToolboxTUI()
         async with app.run_test() as pilot:
             await pilot.press("b")
+            await pilot.click("#bash-start")
             await pilot.pause()
             await wait_until(lambda: app.query_one(Bash).session is None)
             assert "Install Bash" in str(app.query_one("#bash-status", Static).content)
@@ -159,6 +182,7 @@ def test_real_bash_preserves_state_handles_input_interrupt_and_exit(tmp_path, mo
         app = ToolboxTUI()
         async with app.run_test(size=(120, 45)) as pilot:
             await pilot.press("b")
+            await pilot.click("#bash-start")
             terminal = app.query_one(BashTerminal)
             bash = app.query_one(Bash)
             await wait_until(lambda: "Running:" in str(app.query_one("#bash-status", Static).content))

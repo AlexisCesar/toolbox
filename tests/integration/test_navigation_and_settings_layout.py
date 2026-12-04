@@ -7,6 +7,15 @@ from src.utils.addon_manager import AddonManager
 from src.views.bash import Bash
 
 
+async def wait_for_view(pilot, app, view_id: str) -> None:
+    for _ in range(100):
+        if app.query_one("#main-content-switcher").current == view_id:
+            await pilot.pause()
+            return
+        await pilot.pause(0.05)
+    raise AssertionError(f"View {view_id!r} was not selected in time.")
+
+
 def test_sidebar_order_and_settings_layout(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(Bash, "start_session", lambda self: None)
     monkeypatch.setattr(
@@ -24,19 +33,19 @@ def test_sidebar_order_and_settings_layout(monkeypatch, tmp_path) -> None:
             assert str(sidebar.children[2].query_one(Label).content).endswith("TODO list")
             assert str(sidebar.children[3].query_one(Label).content).endswith("Calendar")
             app.action_select_view(1)
-            await pilot.pause()
+            await wait_for_view(pilot, app, "bash-view")
             assert app.query_one("#main-content-switcher").current == "bash-view"
             app.action_select_view(2)
-            await pilot.pause()
+            await wait_for_view(pilot, app, "todos-view")
             assert app.query_one("#main-content-switcher").current == "todos-view"
 
             app.action_select_view(3)
-            await pilot.pause()
+            await wait_for_view(pilot, app, "calendar-view")
             assert app.query_one("#main-content-switcher").current == "calendar-view"
             app.query_one("#calendar-url")
 
             app.action_select_settings()
-            await pilot.pause()
+            await wait_for_view(pilot, app, "settings-view")
             left = app.query_one("#settings-left-column").region
             right = app.query_one("#settings-right-column").region
             assert abs(left.width - right.width) <= 1
@@ -52,7 +61,7 @@ def test_sidebar_order_and_settings_layout(monkeypatch, tmp_path) -> None:
             assert services_edit.region.x > services_add.region.x + services_add.region.width
 
             app.action_select_view(11)
-            await pilot.pause()
+            await wait_for_view(pilot, app, "addons-view")
             assert app.query_one("#main-content-switcher").current == "addons-view"
             app.query_one("#addons-table")
             app.query_one("#addons-help")

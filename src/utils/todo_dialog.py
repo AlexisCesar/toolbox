@@ -8,6 +8,8 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Select, Static, TextArea
 
 from src.utils.logger import Logger
+from src.utils.config import config
+from src.utils.themes import theme_icon
 from src.utils.todo_store import Priority, TodoItem
 
 
@@ -46,7 +48,11 @@ class TodoEditorDialog(ModalScreen[TodoDraft | None]):
             )
             yield Static("Priority", classes="todo-editor-label")
             yield Select(
-                (("\U0001F7E2 Low", "low"), ("\U0001F7E1 Medium", "medium"), ("\U0001F534 High", "high")),
+                (
+                    (theme_icon(config.theme, "\U0001F7E2 Low", "[+] Low"), "low"),
+                    (theme_icon(config.theme, "\U0001F7E1 Medium", "[=] Medium"), "medium"),
+                    (theme_icon(config.theme, "\U0001F534 High", "[!] High"), "high"),
+                ),
                 value=self.initial.priority if self.initial else "medium",
                 allow_blank=False,
                 id="todo-editor-priority",

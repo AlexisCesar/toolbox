@@ -6,6 +6,8 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Footer, Label, Static, TextArea
 
+from src.utils.config import config
+from src.utils.themes import theme_icon
 from src.utils.vim_motions import VimTextArea
 
 
@@ -35,7 +37,11 @@ class ScriptEditorDialog(ModalScreen[bool]):
         yield Vertical(
             Horizontal(
                 Label(f"Editing {self.script_path.name}", id="script-editor-title"),
-                Checkbox("Vim motions", id="script-editor-vim-toggle"),
+                Checkbox(
+                    "Vim motions",
+                    value=config.vim_motions_enabled,
+                    id="script-editor-vim-toggle",
+                ),
                 id="script-editor-header",
             ),
             VimTextArea(
@@ -58,7 +64,11 @@ class ScriptEditorDialog(ModalScreen[bool]):
                 id="script-editor-footer",
             ),
             Horizontal(
-                Button("\U0001F4BE Save", variant="success", id="script-editor-save"),
+                Button(
+                    theme_icon(config.theme, "\U0001F4BE Save", "[S] Save"),
+                    variant="success",
+                    id="script-editor-save",
+                ),
                 Button("Cancel", variant="error", id="script-editor-cancel"),
                 id="script-editor-buttons",
             ),
@@ -67,11 +77,19 @@ class ScriptEditorDialog(ModalScreen[bool]):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one("#script-editor-content", TextArea).focus()
+        editor = self.query_one("#script-editor-content", VimTextArea)
+        editor.vim_motions.set_enabled(config.vim_motions_enabled)
+        editor.focus()
 
     @on(Checkbox.Changed, "#script-editor-vim-toggle")
     def on_vim_toggle_changed(self, event: Checkbox.Changed) -> None:
         editor = self.query_one("#script-editor-content", VimTextArea)
+        try:
+            config.update("ui", "vim_motions_enabled", event.value)
+        except (OSError, ValueError) as error:
+            self._show_vim_result(f"Could not save Vim motions preference: {error}")
+            event.checkbox.value = config.vim_motions_enabled
+            return
         editor.vim_motions.set_enabled(event.value)
         editor.focus()
 

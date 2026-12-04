@@ -18,7 +18,7 @@ from src.utils.confirm_dialog import ConfirmDialog
 from src.utils.log_config_dialog import LogConfigDialog, LogFolder
 from src.utils.health_check_config_dialog import HealthCheckConfig, HealthCheckConfigDialog
 from src.utils.seasonal_theme import DEFAULT_THEME, available_themes
-from src.utils.themes import NETRUNNER_THEME
+from src.utils.themes import NETRUNNER_THEME, RETRO_THEME
 
 
 THEMES = [
@@ -30,6 +30,7 @@ THEMES = [
     "atom-one-dark",
     "atom-one-light",
     NETRUNNER_THEME,
+    RETRO_THEME,
 ]
 
 
@@ -134,9 +135,6 @@ class Settings(Static):
                 yield Button("Edit", variant="primary", id="settings-services-edit")
                 yield Button("Remove", id="settings-services-remove", variant="error")
     
-    def on_mount(self) -> None:
-        self.update_fields()
-        
     def on_show(self) -> None:
         self.update_fields()
         

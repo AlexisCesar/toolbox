@@ -17,6 +17,12 @@ def test_script_and_notes_editors_can_toggle_vim_motions(
     notes_dir = tmp_path / "notes"
     notes_dir.mkdir()
     monkeypatch.setitem(config._data["paths"], "notes", str(notes_dir))
+    monkeypatch.setitem(config._data["ui"], "vim_motions_enabled", False)
+
+    def update_config(section: str, key: str, value: object) -> None:
+        config._data.setdefault(section, {})[key] = value
+
+    monkeypatch.setattr(config, "update", update_config)
     monkeypatch.setattr(Bash, "start_session", lambda self: None)
     monkeypatch.setattr("src.tui.check_for_update", lambda _version: None)
     app = ToolboxTUI()
@@ -76,6 +82,7 @@ def test_script_and_notes_editors_can_toggle_vim_motions(
             await pilot.press(":", "q", "enter")
             await pilot.pause()
 
+            config.update("ui", "vim_motions_enabled", False)
             app.push_screen(ScriptEditorDialog(tmp_path / "discard.py", "clean"))
             await pilot.pause()
             await pilot.click("#script-editor-vim-toggle")
@@ -89,6 +96,7 @@ def test_script_and_notes_editors_can_toggle_vim_motions(
             await pilot.press(":", "q", "!", "enter")
             await pilot.pause()
 
+            config.update("ui", "vim_motions_enabled", False)
             app.action_select_view(7)
             await pilot.pause()
             notes_editor = app.query_one("#viewer", VimTextArea)
@@ -100,9 +108,28 @@ def test_script_and_notes_editors_can_toggle_vim_motions(
             notes_mode = app.query_one("#notes-vim-mode", Static)
             assert app.query_one("#notes-vim-toggle", Checkbox).value is False
 
+            # Ctrl+S saves the regular TextArea editing mode too.
+            notes_editor.load_text("saved without Vim")
+            notes_editor.focus()
+            await pilot.press("ctrl+s")
+            await pilot.pause()
+            assert note_path.read_text(encoding="utf-8") == "saved without Vim"
+            note_path.write_text("alpha beta", encoding="utf-8")
+            notes_view.display_file(note_path)
+            notes_editor.move_cursor((0, 0))
+
             await pilot.click("#notes-vim-toggle")
             await pilot.pause()
             assert str(notes_mode.content) == "NORMAL"
+            assert config.vim_motions_enabled is True
+
+            # The shared preference is reflected when another editor opens.
+            app.push_screen(ScriptEditorDialog(tmp_path / "persisted.py", "text"))
+            await pilot.pause()
+            assert app.screen.query_one("#script-editor-vim-toggle", Checkbox).value
+            await pilot.click("#script-editor-cancel")
+            await pilot.pause()
+
             await pilot.press("w")
             assert notes_editor.cursor_location == (0, 6)
             await pilot.press("i")
@@ -112,10 +139,16 @@ def test_script_and_notes_editors_can_toggle_vim_motions(
             assert str(notes_mode.content) == "NORMAL"
             await pilot.press(":", "s", "e", "t", " ", "r", "n", "u", "enter")
             assert notes_editor.relative_numbers is True
+            await pilot.press("ctrl+s")
+            await pilot.pause()
+            assert note_path.read_text(encoding="utf-8") == "alpha Xbeta"
             await pilot.press(":", "w", "q", "enter")
             await pilot.pause()
             assert note_path.read_text(encoding="utf-8") == "alpha Xbeta"
             assert notes_view.current_file_path is None
             assert notes_editor.text == ""
+            await pilot.click("#notes-vim-toggle")
+            await pilot.pause()
+            assert config.vim_motions_enabled is False
 
     asyncio.run(check_editors())

@@ -18,6 +18,7 @@ ModeChanged = Callable[[str], None]
 CommandChanged = Callable[[str], None]
 CommandSubmitted = Callable[[str], None]
 CommandResult = Callable[[str], None]
+SaveRequested = Callable[[], object]
 WORD_PATTERN = re.compile(r"\w+|[^\w\s]", re.UNICODE)
 
 
@@ -32,6 +33,7 @@ class VimTextArea(TextArea):
         on_command_changed: CommandChanged | None = None,
         on_command_submitted: CommandSubmitted | None = None,
         on_command_result: CommandResult | None = None,
+        on_save: SaveRequested | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(text, **kwargs)
@@ -42,6 +44,7 @@ class VimTextArea(TextArea):
             on_command_changed,
             on_command_submitted,
             on_command_result,
+            on_save,
         )
 
     @property
@@ -117,6 +120,11 @@ class VimTextArea(TextArea):
 
     async def _on_key(self, event: Key) -> None:
         """Handle Vim keys first, then fall back to Textual's normal editing."""
+        if event.key == "ctrl+s" and self.vim_motions.on_save is not None:
+            self.vim_motions.on_save()
+            event.stop()
+            event.prevent_default()
+            return
         if self.vim_motions.handle_key(event):
             event.stop()
             event.prevent_default()
@@ -137,18 +145,25 @@ class VimMotions:
         on_command_changed: CommandChanged | None = None,
         on_command_submitted: CommandSubmitted | None = None,
         on_command_result: CommandResult | None = None,
+        on_save: SaveRequested | None = None,
     ) -> None:
         self.editor = editor
         self.on_mode_changed = on_mode_changed
         self.on_command_changed = on_command_changed
         self.on_command_submitted = on_command_submitted
         self.on_command_result = on_command_result
+        self.on_save = on_save
         self.enabled = False
         self.mode = ""
         self.register = ""
         self._register_is_linewise = False
         self._pending = ""
+        self._count_buffer = ""
+        self._motion_count_buffer = ""
+        self._operator_count = 1
         self._visual = False
+        self._visual_linewise = False
+        self._last_find_character: str | None = None
         self.command_mode = False
         self.command_buffer = ""
         self._insert_modified = False
@@ -162,7 +177,10 @@ class VimMotions:
             return
         self.enabled = enabled
         self._pending = ""
+        self._count_buffer = ""
+        self._motion_count_buffer = ""
         self._visual = False
+        self._visual_linewise = False
         self.command_mode = False
         self.command_buffer = ""
         self._update_command_prompt()
@@ -211,9 +229,18 @@ class VimMotions:
 
         if event.key == "escape":
             self._pending = ""
+            self._count_buffer = ""
+            self._motion_count_buffer = ""
             self._visual = False
+            self._visual_linewise = False
             self._move_cursor(self.editor.cursor_location)
             self._set_mode("NORMAL")
+            return True
+
+        if event.key == "ctrl+r":
+            self._pending = ""
+            self._count_buffer = ""
+            self.editor.action_redo()
             return True
 
         if event.key.startswith(("ctrl+", "alt+", "super+")):
@@ -237,18 +264,29 @@ class VimMotions:
         return True
 
     def _handle_normal_character(self, character: str) -> None:
-        if self._pending:
-            if self._continue_pending(character):
-                return
-        self._dispatch_normal(character)
+        if self._pending in {"d", "c"} and character.isdigit():
+            self._motion_count_buffer += character
+            return
+        if not self._pending and character.isdigit() and (
+            character != "0" or self._count_buffer
+        ):
+            self._count_buffer += character
+            return
 
-    def _continue_pending(self, character: str) -> bool:
+        count = int(self._count_buffer or "1")
+        self._count_buffer = ""
+        if self._pending:
+            if self._continue_pending(character, count):
+                return
+        self._dispatch_normal(character, count)
+
+    def _continue_pending(self, character: str, count: int = 1) -> bool:
         pending = self._pending
         self._pending = ""
 
         if pending == "g":
             if character == "g":
-                self._move_cursor((0, 0))
+                self._move_cursor((0, self.editor.cursor_location[1]))
                 return True
         elif pending == "y":
             if character == "y":
@@ -257,21 +295,45 @@ class VimMotions:
         elif pending == "r":
             self._replace_character(character)
             return True
+        elif pending == "visual_r":
+            self._replace_selection(character)
+            return True
         elif pending in {"d", "c"}:
+            operator_count = max(self._operator_count, 1)
+            motion_count = int(self._motion_count_buffer or "1")
+            total_count = operator_count * motion_count
+            self._motion_count_buffer = ""
             if character == pending:
                 if pending == "c":
-                    self._change_line()
+                    self._change_lines(operator_count)
                 else:
-                    self._delete_line()
+                    self._delete_line(operator_count)
+                return True
+            if character in {"j", "k"}:
+                self._delete_vertical_motion(
+                    total_count,
+                    direction=1 if character == "j" else -1,
+                    change=pending == "c",
+                )
                 return True
             if character == "w":
                 if pending == "c":
-                    self._change_word()
+                    self._change_word(total_count)
                 else:
-                    self._delete_word()
+                    self._delete_word(total_count)
                 return True
             if character == "$":
-                self._delete_to_line_end(change=pending == "c")
+                self._delete_to_line_end(
+                    change=pending == "c", count=total_count
+                )
+                return True
+            if character == "G":
+                target_row = min(total_count - 1, len(self._lines()) - 1)
+                self._delete_vertical_motion(
+                    abs(target_row - self.editor.cursor_location[0]),
+                    direction=1 if target_row >= self.editor.cursor_location[0] else -1,
+                    change=pending == "c",
+                )
                 return True
             if character == "i":
                 self._pending = pending + "i"
@@ -279,33 +341,42 @@ class VimMotions:
         elif pending in {"di", "ci"} and character == "w":
             self._delete_inner_word(change=pending == "ci")
             return True
+        elif pending == "f":
+            self._last_find_character = character
+            self._find_character(character)
+            return True
 
         return False
 
-    def _dispatch_normal(self, character: str) -> None:
+    def _dispatch_normal(self, character: str, count: int = 1) -> None:
         if character == "h":
-            self._move_cursor(self.editor.get_cursor_left_location())
+            self._move_horizontal(-1, count)
         elif character == "j":
-            self._move_cursor(self.editor.get_cursor_down_location())
+            self._move_vertical(1, count)
         elif character == "k":
-            self._move_cursor(self.editor.get_cursor_up_location())
+            self._move_vertical(-1, count)
         elif character == "l":
-            row, column = self.editor.cursor_location
-            line = self._lines()[row]
-            self._move_cursor((row, min(column + 1, max(len(line) - 1, 0))))
+            self._move_horizontal(1, count)
         elif character == "w":
-            self._move_to_word_start()
+            for _ in range(count):
+                self._move_to_word_start()
         elif character == "b":
-            self._move_to_previous_word_start()
+            for _ in range(count):
+                self._move_to_previous_word_start()
         elif character == "e":
-            self._move_to_word_end()
+            for _ in range(count):
+                self._move_to_word_end()
         elif character == "0":
             self._move_cursor((self.editor.cursor_location[0], 0))
         elif character == "$":
             row = self.editor.cursor_location[0]
             self._move_cursor((row, max(len(self._lines()[row]) - 1, 0)))
         elif character == "G":
-            row = len(self._lines()) - 1
+            row = (
+                min(count - 1, len(self._lines()) - 1)
+                if count > 1
+                else len(self._lines()) - 1
+            )
             last_column = len(self._lines()[row])
             if not self._visual:
                 last_column = max(last_column - 1, 0)
@@ -315,31 +386,221 @@ class VimMotions:
         elif character in {"i", "a", "A", "o", "O"}:
             self._enter_insert_mode(character)
         elif character == "x":
-            self._delete_character()
+            if self._visual:
+                self._delete_selection()
+            else:
+                self._delete_character(count)
         elif character == "d":
-            self._pending = "d"
+            if self._visual:
+                self._delete_selection()
+            else:
+                self._pending = "d"
+                self._operator_count = count
         elif character == "c":
-            self._pending = "c"
+            if self._visual:
+                self._delete_selection(change=True)
+            else:
+                self._pending = "c"
+                self._operator_count = count
         elif character == "y":
-            self._pending = "y"
+            if self._visual:
+                self._yank_selection()
+            else:
+                self._pending = "y"
         elif character == "p":
             self._paste_register()
         elif character == "u":
             self.editor.action_undo()
         elif character == "r":
-            self._pending = "r"
+            self._pending = "visual_r" if self._visual else "r"
         elif character == "V":
             self.editor.select_line(self.editor.cursor_location[0])
             self._visual = True
+            self._visual_linewise = True
             self._set_mode("VISUAL")
         elif character == "v":
             self.editor.move_cursor(self.editor.cursor_location)
             self._visual = True
+            self._visual_linewise = False
             self._set_mode("VISUAL")
+        elif character == "f":
+            self._pending = "f"
+        elif character == ";":
+            if self._last_find_character is not None:
+                self._find_character(self._last_find_character)
+        elif character == "%":
+            self._move_to_matching_bracket()
+        elif character == "r":
+            self._pending = "visual_r" if self._visual else "r"
         elif character == ":":
             self.command_mode = True
             self.command_buffer = ""
             self._update_command_prompt()
+
+    def _move_horizontal(self, direction: int, count: int) -> None:
+        row, column = self.editor.cursor_location
+        line_length = len(self._lines()[row])
+        maximum = line_length if self.mode == "INSERT" else max(line_length - 1, 0)
+        self._move_cursor((row, min(max(column + direction * count, 0), maximum)))
+
+    def _move_vertical(self, direction: int, count: int) -> None:
+        row, column = self.editor.cursor_location
+        target_row = min(max(row + direction * count, 0), len(self._lines()) - 1)
+        target_column = min(column, len(self._lines()[target_row]))
+        self._move_cursor((target_row, target_column))
+
+    def _selection_bounds(self) -> tuple[TextLocation, TextLocation] | None:
+        selection = self.editor.selection
+        start, end = selection.start, selection.end
+        if start == end:
+            return None
+        return (start, end) if start <= end else (end, start)
+
+    def _delete_selection(self, *, change: bool = False) -> None:
+        bounds = self._selection_bounds()
+        if bounds is None:
+            self._visual = False
+            self._visual_linewise = False
+            self._set_mode("NORMAL")
+            return
+        start, end = bounds
+        if self._visual_linewise:
+            self._delete_lines(min(start[0], end[0]), max(start[0], end[0]))
+        else:
+            self._delete_range(start, end)
+        self._visual = False
+        self._visual_linewise = False
+        self._set_mode("INSERT" if change else "NORMAL")
+
+    def _yank_selection(self) -> None:
+        bounds = self._selection_bounds()
+        if bounds is None:
+            return
+        start, end = bounds
+        if self._visual_linewise:
+            lines = self._lines()[start[0] : end[0] + 1]
+            self.register = "\n".join(lines) + "\n"
+            self._register_is_linewise = True
+        else:
+            self.register = self._text_between(start, end)
+            self._register_is_linewise = False
+        self._visual = False
+        self._visual_linewise = False
+        self._move_cursor(start)
+        self._set_mode("NORMAL")
+
+    def _replace_selection(self, character: str) -> None:
+        bounds = self._selection_bounds()
+        if bounds is None or not character.isprintable():
+            return
+        start, end = bounds
+        selected = self._text_between(start, end)
+        replacement = "".join("\n" if item == "\n" else character for item in selected)
+        self.editor.replace(
+            replacement, start, end, maintain_selection_offset=False
+        )
+        self._visual = False
+        self._visual_linewise = False
+        self._move_cursor(start)
+        self._set_mode("NORMAL")
+
+    def _delete_vertical_motion(
+        self, count: int, *, direction: int, change: bool = False
+    ) -> None:
+        current_row = self.editor.cursor_location[0]
+        target_row = min(
+            max(current_row + direction * count, 0), len(self._lines()) - 1
+        )
+        self._delete_lines(min(current_row, target_row), max(current_row, target_row))
+        if change:
+            self._set_mode("INSERT")
+
+    def _delete_lines(self, start_row: int, end_row: int) -> None:
+        lines = self._lines()
+        start_row = max(0, min(start_row, len(lines) - 1))
+        end_row = max(start_row, min(end_row, len(lines) - 1))
+        self.register = "\n".join(lines[start_row : end_row + 1]) + "\n"
+        self._register_is_linewise = True
+
+        if len(lines) == end_row - start_row + 1:
+            start, end, cursor = (0, 0), (end_row, len(lines[end_row])), (0, 0)
+        elif end_row < len(lines) - 1:
+            start, end, cursor = (start_row, 0), (end_row + 1, 0), (start_row, 0)
+        else:
+            previous_row = start_row - 1
+            start = (previous_row, len(lines[previous_row]))
+            end = (end_row, len(lines[end_row]))
+            cursor = (previous_row, max(len(lines[previous_row]) - 1, 0))
+        self.editor.replace("", start, end, maintain_selection_offset=False)
+        self._move_cursor(cursor)
+
+    def _change_lines(self, count: int) -> None:
+        row = self.editor.cursor_location[0]
+        last_row = min(row + max(count, 1) - 1, len(self._lines()) - 1)
+        self._delete_lines(row, last_row)
+        self._set_mode("INSERT")
+
+    def _find_character(self, character: str) -> None:
+        row, column = self.editor.cursor_location
+        position = self._lines()[row].find(character, column + 1)
+        if position >= 0:
+            self._move_cursor((row, position))
+
+    def _move_to_matching_bracket(self) -> None:
+        text = self.editor.text
+        offset = self._location_to_offset(self.editor.cursor_location)
+        pairs = {"(": ")", "[": "]", "{": "}"}
+        reverse = {closing: opening for opening, closing in pairs.items()}
+        bracket_characters = pairs.keys() | reverse.keys()
+        candidate = next(
+            (
+                index
+                for index in range(offset, len(text))
+                if text[index] in bracket_characters
+            ),
+            None,
+        )
+        if candidate is None:
+            return
+        bracket = text[candidate]
+        if bracket in pairs:
+            match = self._find_matching_forward(
+                text, candidate, bracket, pairs[bracket]
+            )
+        else:
+            match = self._find_matching_backward(
+                text, candidate, reverse[bracket], bracket
+            )
+        if match is not None:
+            self._move_cursor(self._offset_to_location(match))
+
+    @staticmethod
+    def _find_matching_forward(
+        text: str, start: int, opening: str, closing: str
+    ) -> int | None:
+        depth = 0
+        for index in range(start, len(text)):
+            if text[index] == opening:
+                depth += 1
+            elif text[index] == closing:
+                depth -= 1
+                if depth == 0:
+                    return index
+        return None
+
+    @staticmethod
+    def _find_matching_backward(
+        text: str, start: int, opening: str, closing: str
+    ) -> int | None:
+        depth = 0
+        for index in range(start, -1, -1):
+            if text[index] == closing:
+                depth += 1
+            elif text[index] == opening:
+                depth -= 1
+                if depth == 0:
+                    return index
+        return None
 
     def _enter_insert_mode(self, command: str) -> None:
         row, column = self.editor.cursor_location
@@ -361,31 +622,16 @@ class VimMotions:
         if command in {"a", "A"}:
             self._insert_return_location = original_location
 
-    def _delete_character(self) -> None:
+    def _delete_character(self, count: int = 1) -> None:
         row, column = self.editor.cursor_location
         line = self._lines()[row]
-        if column >= len(line):
+        if column >= len(line) or count < 1:
             return
-        self._delete_range((row, column), (row, column + 1))
+        self._delete_range((row, column), (row, min(column + count, len(line))))
 
-    def _delete_line(self) -> None:
-        lines = self._lines()
+    def _delete_line(self, count: int = 1) -> None:
         row = self.editor.cursor_location[0]
-        self.register = lines[row] + "\n"
-        self._register_is_linewise = True
-
-        if len(lines) == 1:
-            start, end, cursor = (0, 0), (0, len(lines[0])), (0, 0)
-        elif row < len(lines) - 1:
-            start, end, cursor = (row, 0), (row + 1, 0), (row, 0)
-        else:
-            previous_line = lines[row - 1]
-            start = (row - 1, len(previous_line))
-            end = (row, len(lines[row]))
-            cursor = (row - 1, max(len(previous_line) - 1, 0))
-
-        self.editor.replace("", start, end, maintain_selection_offset=False)
-        self._move_cursor(cursor)
+        self._delete_lines(row, min(row + max(count, 1) - 1, len(self._lines()) - 1))
 
     def _change_line(self) -> None:
         row = self.editor.cursor_location[0]
@@ -406,38 +652,46 @@ class VimMotions:
         self.register = self._lines()[row] + "\n"
         self._register_is_linewise = True
 
-    def _delete_word(self) -> None:
+    def _delete_word(self, count: int = 1) -> None:
         lines = self._lines()
         start = self.editor.cursor_location
         offset = self._location_to_offset(start)
-        next_word = next(
-            (match.start() for match in self._word_matches() if match.start() > offset),
-            None,
-        )
-        if next_word is None:
+        next_words = [
+            match.start()
+            for match in self._word_matches()
+            if match.start() > offset
+        ]
+        if not next_words:
             end = (start[0], len(lines[start[0]]))
         else:
-            end = self._offset_to_location(next_word)
+            word_index = min(max(count, 1) - 1, len(next_words) - 1)
+            end = self._offset_to_location(next_words[word_index])
         if self._location_to_offset(end) <= offset:
             return
         self._delete_range(start, end)
 
-    def _change_word(self) -> None:
+    def _change_word(self, count: int = 1) -> None:
         offset = self._location_to_offset(self.editor.cursor_location)
-        match = next(
-            (item for item in self._word_matches() if item.start() <= offset < item.end()),
+        matches = self._word_matches()
+        match_index = next(
+            (
+                index
+                for index, item in enumerate(matches)
+                if item.start() <= offset < item.end()
+            ),
             None,
         )
-        if match is None:
-            match = next(
-                (item for item in self._word_matches() if item.start() > offset),
+        if match_index is None:
+            match_index = next(
+                (index for index, item in enumerate(matches) if item.start() > offset),
                 None,
             )
-        if match is None:
+        if match_index is None:
             return
+        target_index = min(match_index + max(count, 1) - 1, len(matches) - 1)
         self._delete_range(
             self.editor.cursor_location,
-            self._offset_to_location(match.end()),
+            self._offset_to_location(matches[target_index].end()),
         )
         self._set_mode("INSERT")
 
@@ -449,9 +703,11 @@ class VimMotions:
         if change:
             self._set_mode("INSERT")
 
-    def _delete_to_line_end(self, *, change: bool) -> None:
+    def _delete_to_line_end(self, *, change: bool, count: int = 1) -> None:
         row, column = self.editor.cursor_location
-        self._delete_range((row, column), (row, len(self._lines()[row])))
+        lines = self._lines()
+        end_row = min(row + max(count, 1) - 1, len(lines) - 1)
+        self._delete_range((row, column), (end_row, len(lines[end_row])))
         if change:
             self._set_mode("INSERT")
 
@@ -630,6 +886,13 @@ class VimMotions:
 
     def _execute_command(self, command: str) -> None:
         normalized = command.lower()
+        if normalized.isdecimal():
+            target_row = int(normalized) - 1
+            if 0 <= target_row < len(self._lines()):
+                self._move_cursor((target_row, 0))
+            else:
+                self._show_command_result("E16: Invalid line number")
+            return
         if normalized in {"set rnu", "set relativenumber"}:
             self.set_relative_numbers(True)
             return

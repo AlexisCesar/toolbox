@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 from textual.coordinate import Coordinate
+from textual.css.query import NoMatches
 from textual.widgets import DataTable, Select
 
 from src.tui import ToolboxTUI
@@ -33,7 +34,15 @@ def test_project_open_action_shows_installed_editor_choices(tmp_path: Path, monk
     async def check_workflow() -> None:
         async with app.run_test(size=(140, 45)) as pilot:
             app.action_select_view(9)
-            table = app.query_one("#projects-datatable", DataTable)
+            for _ in range(100):
+                try:
+                    table = app.query_one("#projects-datatable", DataTable)
+                except NoMatches:
+                    await pilot.pause(0.05)
+                else:
+                    break
+            else:
+                raise AssertionError("Projects view was not mounted in time.")
             for _ in range(40):
                 if table.row_count == 1:
                     break

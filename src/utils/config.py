@@ -7,7 +7,6 @@ from pathlib import Path
 
 import tomlkit
 
-from src.utils.calendar_feed import validate_feed_url
 from src.utils.gamification import (
     DEFAULT_GAMIFICATION_SETTINGS,
     DEFAULT_TITLE_CODE,
@@ -167,6 +166,11 @@ class Config:
     def enable_all_seasonal_themes(self) -> bool:
         """Whether seasonal themes are available outside their calendar periods."""
         return bool(self._data["ui"].get("enable_all_seasonal_themes", False))
+
+    @property
+    def vim_motions_enabled(self) -> bool:
+        """Whether Vim motions are enabled by default in text editors."""
+        return bool(self._data["ui"].get("vim_motions_enabled", False))
 
     @property
     def script_timeout(self) -> float:
@@ -531,7 +535,11 @@ def _validate_transfer_section(section: str, value: object) -> None:
     elif section == "ui":
         if not isinstance(value.get("theme"), str):
             raise ValueError("The 'ui' section must contain a text theme name.")
-        for key in ("todo_startup_notification", "enable_all_seasonal_themes"):
+        for key in (
+            "todo_startup_notification",
+            "enable_all_seasonal_themes",
+            "vim_motions_enabled",
+        ):
             if key in value and not isinstance(value[key], bool):
                 raise ValueError(f"The 'ui.{key}' setting must be boolean.")
     elif section == "logs":
@@ -547,6 +555,8 @@ def _validate_transfer_section(section: str, value: object) -> None:
         if not isinstance(value["url"], str):
             raise ValueError("The 'calendar.url' setting must be text.")
         if value["url"]:
+            from src.utils.calendar_feed import validate_feed_url
+
             try:
                 value["url"] = validate_feed_url(value["url"])
             except ValueError as error:

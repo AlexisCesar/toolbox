@@ -220,3 +220,81 @@ def test_set_rnu_enables_relative_line_numbers() -> None:
         press(editor, key)
 
     assert editor.relative_numbers is True
+
+
+def test_counted_vertical_motions_and_line_deletes() -> None:
+    editor = VimTextArea("zero\none\ntwo\nthree\nfour\nfive\nsix\nseven")
+    editor.vim_motions.set_enabled(True)
+
+    for key in ("3", "j"):
+        press(editor, key)
+    assert editor.cursor_location == (3, 0)
+
+    editor.cursor_location = (4, 0)
+    for key in ("d", "4", "k"):
+        press(editor, key)
+    assert editor.text == "five\nsix\nseven"
+
+    editor = VimTextArea("zero\none\ntwo\nthree\nfour\nfive\nsix\nseven\neight")
+    editor.vim_motions.set_enabled(True)
+    editor.cursor_location = (0, 0)
+    for key in ("d", "7", "j"):
+        press(editor, key)
+    assert editor.text == "eight"
+
+
+def test_visual_selection_can_be_deleted_or_replaced() -> None:
+    editor = VimTextArea("alpha")
+    editor.vim_motions.set_enabled(True)
+    for key in ("v", "l", "d"):
+        press(editor, key)
+    assert editor.text == "lpha"
+
+    editor = VimTextArea("alpha")
+    editor.vim_motions.set_enabled(True)
+    for key in ("v", "l", "r", "X"):
+        press(editor, key)
+    assert editor.text == "Xlpha"
+
+
+def test_visual_line_selection_can_be_deleted_or_replaced() -> None:
+    editor = VimTextArea("one\ntwo\nthree")
+    editor.vim_motions.set_enabled(True)
+    editor.cursor_location = (1, 0)
+    press(editor, "V")
+    press(editor, "d")
+    assert editor.text == "one\nthree"
+
+    editor = VimTextArea("one\ntwo\nthree")
+    editor.vim_motions.set_enabled(True)
+    editor.cursor_location = (1, 0)
+    for key in ("V", "r", "X"):
+        press(editor, key)
+    assert editor.text == "one\nXXX\nthree"
+
+
+def test_find_bracket_matching_and_direct_line_jump() -> None:
+    editor = VimTextArea("call([value])\nsecond\nthird")
+    editor.vim_motions.set_enabled(True)
+
+    for key in ("f", "("):
+        press(editor, key)
+    assert editor.cursor_location == (0, 4)
+    press(editor, "%")
+    assert editor.cursor_location == (0, 12)
+
+    for key in (":", "3", "enter"):
+        press(editor, key)
+    assert editor.cursor_location == (2, 0)
+
+
+def test_ctrl_r_redoes_the_last_undo() -> None:
+    editor = VimTextArea("alpha")
+    editor.vim_motions.set_enabled(True)
+    press(editor, "x")
+    assert editor.text == "lpha"
+
+    press(editor, "u")
+    assert editor.text == "alpha"
+    assert press(editor, "ctrl+r") is True
+    assert editor.text == "lpha"

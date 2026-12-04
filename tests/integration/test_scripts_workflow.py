@@ -38,11 +38,20 @@ def test_scripts_are_grouped_searchable_and_show_selected_actions(tmp_path, monk
     async def check_workflow() -> None:
         async with app.run_test(size=(140, 45)) as pilot:
             app.action_select_view(4)
-            await pilot.pause()
+            for _ in range(100):
+                if app.query_one("#main-content-switcher").current == "scripts-view":
+                    break
+                await pilot.pause(0.05)
+            else:
+                raise AssertionError("Scripts view was not selected in time.")
 
             assert isinstance(app.query_one("#script-details-scroll"), VerticalScroll)
             search = app.query_one("#script-search", Input)
             script_list = app.query_one("#script-list", OptionList)
+            for _ in range(100):
+                if script_list.option_count >= 6:
+                    break
+                await pilot.pause(0.05)
             assert script_list.option_count == 6
             assert script_list.get_option_index("folder:db-scripts/sql-server") == 0
             assert script_list.get_option_index("folder:python") is not None
@@ -77,7 +86,14 @@ def test_scripts_are_grouped_searchable_and_show_selected_actions(tmp_path, monk
             assert description_input.text == "database read query"
             description_input.text = "database read query, updated"
             await pilot.click("#script-description-save")
-            await pilot.pause()
+            for _ in range(100):
+                scripts_view = app.query_one("#scripts-view", Scripts)
+                if (
+                    scripts_view.selected_script is not None
+                    and "updated" in scripts_view.selected_script.description
+                ):
+                    break
+                await pilot.pause(0.05)
 
             saved_config = tomllib.loads(
                 (scripts_dir / "scripts_configuration.toml").read_text(encoding="utf-8")
@@ -132,8 +148,17 @@ def test_update_description_requires_scripts_configuration(tmp_path, monkeypatch
     async def check_workflow() -> None:
         async with app.run_test(size=(100, 35)) as pilot:
             app.action_select_view(4)
-            await pilot.pause()
+            for _ in range(100):
+                if app.query_one("#main-content-switcher").current == "scripts-view":
+                    break
+                await pilot.pause(0.05)
+            else:
+                raise AssertionError("Scripts view was not selected in time.")
             script_list = app.query_one("#script-list", OptionList)
+            for _ in range(100):
+                if script_list.option_count >= 2:
+                    break
+                await pilot.pause(0.05)
             script_list.focus()
             script_list.highlighted = script_list.get_option_index("example.py")
             await pilot.press("enter")

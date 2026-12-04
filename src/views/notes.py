@@ -10,7 +10,10 @@ from textual.widgets import Button, Checkbox, DirectoryTree, Static, TextArea
 from src.utils.config import config
 from src.utils.confirm_dialog import ConfirmDialog
 from src.utils.gamification import NOTE_OPEN_EXP
+from src.utils.move_note_dialog import MoveNoteDialog
 from src.utils.new_note_dialog import NewNoteDialog, NewNoteDraft
+from src.utils.notes_move import move_notes_item
+from src.utils.themes import RETRO_THEME, theme_icon
 from src.utils.vim_motions import VimTextArea
 
 MAX_FILE_SIZE = 2 * 1024 * 1024  # 2 MB
@@ -91,7 +94,19 @@ LANGUAGE_BY_EXTENSION = {
 }
 
 class NotesDirectoryTree(DirectoryTree):
-    """DirectoryTree que mostra apenas diretórios e arquivos de texto."""
+    """DirectoryTree that shows folders and text files only."""
+
+    def apply_theme(self, theme_name: str | None) -> None:
+        """Use ASCII folder and file markers in the retro terminal theme."""
+        if theme_name == RETRO_THEME:
+            self.ICON_NODE = "[+] "
+            self.ICON_NODE_EXPANDED = "[-] "
+            self.ICON_FILE = "[F] "
+        else:
+            self.ICON_NODE = DirectoryTree.ICON_NODE
+            self.ICON_NODE_EXPANDED = DirectoryTree.ICON_NODE_EXPANDED
+            self.ICON_FILE = DirectoryTree.ICON_FILE
+        self.refresh()
 
     def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
         return [
@@ -115,7 +130,28 @@ class Notes(Static):
         "refresh-file-button": "refresh_file",
         "save-button": "save_file",
         "view-markdown-button": "view_markdown",
+        "move-button": "move_selected",
         "delete-button": "delete_file",
+    }
+    BUTTON_LABELS = {
+        "new-note-button": ("\U0001F4C4 New Note", "[+] New Note"),
+        "new-folder-button": ("\U0001F4C1 New Folder", "[+] New Folder"),
+        "refresh-folder-button": (
+            "\U0001F503 Refresh Folder",
+            "[R] Refresh Folder",
+        ),
+        "open-file-button": ("\U0001F50E Open File", "[O] Open File"),
+        "refresh-file-button": (
+            "\U0001F504\uFE0F Refresh File",
+            "[R] Refresh File",
+        ),
+        "save-button": ("\U0001F4BE Save", "[S] Save"),
+        "view-markdown-button": (
+            "\U0001F4D6 View Markdown",
+            "[M] View Markdown",
+        ),
+        "move-button": ("\u27A1 Move", "[>] Move"),
+        "delete-button": ("\u274C Delete", "[-] Delete"),
     }
 
     def __init__(self, logger: Logger, **kwargs):
@@ -146,25 +182,50 @@ class Notes(Static):
                     on_command_changed=self._update_vim_command,
                     on_command_submitted=self._execute_vim_command,
                     on_command_result=self._show_vim_result,
+                    on_save=self.action_save_file,
                 )
                 with Vertical(id="notes-vim-sidebar"):
-                    yield Checkbox("Vim motions", id="notes-vim-toggle")
+                    yield Checkbox(
+                        "Vim motions",
+                        value=config.vim_motions_enabled,
+                        id="notes-vim-toggle",
+                    )
                     yield Static("", id="notes-vim-mode", markup=False)
                     yield Static("", id="notes-vim-command", markup=False)
                     yield Static("", id="notes-vim-status", markup=False)
             
         with HorizontalScroll():
-            yield Button("\U0001F4C4 New Note", id="new-note-button", flat=True, classes="icon-button",)
-            yield Button("\U0001F4C1 New Folder", id="new-folder-button", flat=True, classes="icon-button",)
-            yield Button("\U0001F503 Refresh Folder", id="refresh-folder-button", flat=True, classes="icon-button")
-            yield Button("\U0001F50E Open File", id="open-file-button", flat=True, classes="icon-button")
-            yield Button("\U0001F504\uFE0F Refresh File", id="refresh-file-button", flat=True, classes="icon-button")
-            yield Button("\U0001F4BE Save", id="save-button", flat=True, classes="icon-button")
-            yield Button("\U0001F4D6 View Markdown", id="view-markdown-button", flat=True, classes="icon-button")
-            yield Button("\u274C Delete", id="delete-button", flat=True, classes="icon-button")
+            for button_id in self.BUTTON_ACTIONS:
+                yield Button(
+                    self._button_label(button_id, config.theme),
+                    id=button_id,
+                    flat=True,
+                    classes="icon-button",
+                )
     
     def on_show(self) -> None:
+        self._refresh_theme_icons()
         self.action_refresh_folder(silent=True)
+
+    def _refresh_theme_icons(self) -> None:
+        """Apply the active theme to note controls and directory markers."""
+        theme_name = getattr(self.app, "theme", config.theme)
+        for button_id in self.BUTTON_ACTIONS:
+            self.query_one(f"#{button_id}", Button).label = theme_icon(
+                theme_name, *self.BUTTON_LABELS[button_id]
+            )
+        self.query_one("#notes-directory-tree", NotesDirectoryTree).apply_theme(
+            theme_name
+        )
+
+    def _button_label(self, button_id: str, theme_name: str | None) -> str:
+        """Return the note action label for the selected theme."""
+        return theme_icon(theme_name, *self.BUTTON_LABELS[button_id])
+
+    def on_mount(self) -> None:
+        self.query_one("#viewer", VimTextArea).vim_motions.set_enabled(
+            config.vim_motions_enabled
+        )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id
@@ -175,6 +236,13 @@ class Notes(Static):
     @on(Checkbox.Changed, "#notes-vim-toggle")
     def on_vim_toggle_changed(self, event: Checkbox.Changed) -> None:
         editor = self.query_one("#viewer", VimTextArea)
+        try:
+            config.update("ui", "vim_motions_enabled", event.value)
+        except (OSError, ValueError) as error:
+            self.logger.error(f"Could not save Vim motions preference: {error}")
+            self._show_vim_result("Could not save Vim motions preference")
+            event.checkbox.value = config.vim_motions_enabled
+            return
         editor.vim_motions.set_enabled(event.value)
         editor.focus()
 
@@ -279,6 +347,69 @@ class Notes(Static):
             ),
             callback=lambda confirmResult: self.create_folder(selected_directory, confirmResult.parameters),
         )
+
+    def action_move_selected(self) -> None:
+        """Open a folder picker for the selected file or folder."""
+        source = self.get_selected_path() or self.get_selected_folder()
+        if source is None:
+            self.logger.warn("Select a file or folder to move.")
+            return
+
+        try:
+            notes_root = config.notes_dir.resolve(strict=True)
+            if source.resolve(strict=True) == notes_root:
+                self.logger.warn("The Notes root folder cannot be moved.")
+                self.app.notify(
+                    "The Notes root folder cannot be moved.",
+                    title="Move",
+                    severity="warning",
+                )
+                return
+        except OSError as error:
+            self.logger.error(f"Could not access the selected Notes item: {error}")
+            self.app.notify(
+                "The selected item is no longer available.",
+                title="Move",
+                severity="error",
+            )
+            return
+
+        self.app.push_screen(
+            MoveNoteDialog(notes_root),
+            callback=lambda destination: self.move_selected(source, destination),
+        )
+
+    def move_selected(
+        self,
+        source: Path,
+        destination_directory: Path | None,
+    ) -> None:
+        """Move a Notes item and keep the open editor path in sync."""
+        if destination_directory is None:
+            return
+
+        try:
+            new_path = move_notes_item(
+                source,
+                destination_directory,
+                config.notes_dir,
+            )
+        except (OSError, ValueError) as error:
+            self.logger.warn(f"Could not move Notes item {source}: {error}")
+            self.app.notify(str(error), title="Move", severity="warning")
+            return
+
+        if self.current_file_path is not None:
+            try:
+                relative_path = self.current_file_path.relative_to(source)
+            except ValueError:
+                pass
+            else:
+                self.current_file_path = new_path / relative_path
+
+        self.logger.info(f"Moved Notes item {source} to {new_path}.")
+        self.app.notify(f"Moved to {new_path.parent}.", title="Move")
+        self.action_refresh_folder(silent=True)
 
 
     def create_note(

@@ -50,6 +50,15 @@ def test_terminal_applies_ansi_colors_cursor_movement_and_unicode() -> None:
     assert not screen.display[1].strip()
 
 
+def test_private_graphic_rendition_is_ignored_without_crashing() -> None:
+    terminal = BashTerminal()
+
+    terminal.feed("\x1b[?31mprivate")
+
+    assert terminal.terminal_screen.display[0].startswith("private")
+    assert terminal.terminal_screen.buffer[0][0].fg == "default"
+
+
 def test_render_line_coalesces_segments_without_changing_cells_or_cursor_style(
     monkeypatch,
 ) -> None:
@@ -101,14 +110,32 @@ def test_history_can_be_scrolled_and_resets_for_new_session() -> None:
     terminal = BashTerminal()
     terminal.feed("\r\n".join(f"line {number}" for number in range(60)))
     screen = terminal.terminal_screen
-    latest = list(screen.display)
+    latest = terminal._visible_row(0)
     terminal._scroll_history(True)
-    assert screen.display != latest
+    assert terminal._visible_row(0) != latest
+    assert terminal._scrollback_offset == screen.lines
     terminal._scroll_history(False)
-    assert screen.display == latest
+    assert terminal._visible_row(0) == latest
+    assert terminal._scrollback_offset == 0
     terminal.reset_terminal()
     assert not screen.history.top
+    assert terminal._scrollback_offset == 0
     assert all(not line.strip() for line in screen.display)
+
+
+def test_shift_arrow_keys_scroll_history_one_line_without_shell_input(monkeypatch) -> None:
+    terminal = BashTerminal()
+    terminal.feed("\r\n".join(f"line {number}" for number in range(60)))
+    messages = []
+    monkeypatch.setattr(terminal, "post_message", messages.append)
+
+    terminal.on_key(events.Key("shift+up", None))
+    assert terminal._scrollback_offset == 1
+    assert messages == []
+
+    terminal.on_key(events.Key("shift+down", None))
+    assert terminal._scrollback_offset == 0
+    assert messages == []
 
 
 def test_new_session_does_not_keep_a_partial_escape_sequence() -> None:

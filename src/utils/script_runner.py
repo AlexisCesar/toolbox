@@ -1,5 +1,6 @@
 from src.utils.logger import Logger
 from src.utils.config import config
+from src.utils.themes import theme_icon
 from pathlib import Path
 import platform
 import shlex
@@ -20,7 +21,8 @@ class ScriptRunner:
             self.logger.error(f"Script {script_path} does not exist.")
             return
         if script_path.suffix.lower() == ".py":
-            self.logger.system(f"Executing Python \U0001F40D script: {script_path.name}")
+            icon = theme_icon(config.theme, "\U0001F40D", "[PY]")
+            self.logger.system(f"Executing Python {icon} script: {script_path.name}")
             if external_terminal:
                 self.run_in_external_terminal(
                     ["python", str(script_path)], script_extension=script_path.suffix
@@ -28,13 +30,15 @@ class ScriptRunner:
             else:
                 self.run_subprocess(["python", str(script_path), *shlex.split(parameters)])
         elif script_path.suffix.lower() == ".ps1":
-            self.logger.system(f"Executing Powershell \U0001F4DC script: {script_path.name}")
+            icon = theme_icon(config.theme, "\U0001F4DC", "[PS]")
+            self.logger.system(f"Executing Powershell {icon} script: {script_path.name}")
             if external_terminal:
                 self.run_in_external_terminal([str(script_path)], script_extension=".ps1")
             else:
                 self.run_subprocess(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(script_path), *shlex.split(parameters)])
         elif script_path.suffix.lower() == ".sh":
-            self.logger.system(f"Executing Shell \U0001F41A script: {script_path.name}")
+            icon = theme_icon(config.theme, "\U0001F41A", "[SH]")
+            self.logger.system(f"Executing Shell {icon} script: {script_path.name}")
             if external_terminal:
                 self.run_in_external_terminal(
                     ["bash", str(script_path)], script_extension=script_path.suffix

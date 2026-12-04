@@ -2,6 +2,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from src.utils.move_note_dialog import MoveNoteDialog
 from src.utils.new_note_dialog import NewNoteDialog, NewNoteDraft
 from src.views import notes as notes_module
 from src.views.notes import Notes, NotesDirectoryTree
@@ -204,3 +205,80 @@ def test_new_folder_requires_a_selected_folder() -> None:
 
     notes.test_app.push_screen.assert_not_called()
     notes.logger.warn.assert_called_once_with("Select a parent folder to create a subfolder.")
+
+
+def test_move_action_opens_destination_picker_and_moves_selected_file(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    notes_root = tmp_path / "notes"
+    destination = notes_root / "archive"
+    destination.mkdir(parents=True)
+    source = notes_root / "meeting.md"
+    source.write_text("meeting", encoding="utf-8")
+    tree = MagicMock()
+    tree.cursor_node.data.path = source
+    notes = make_notes(MagicMock(), tree)
+    monkeypatch.setattr(
+        notes_module, "config", SimpleNamespace(notes_dir=notes_root)
+    )
+
+    notes.action_move_selected()
+
+    dialog = notes.test_app.push_screen.call_args.args[0]
+    assert isinstance(dialog, MoveNoteDialog)
+    notes.test_app.push_screen.call_args.kwargs["callback"](destination)
+
+    assert not source.exists()
+    assert (destination / source.name).read_text(encoding="utf-8") == "meeting"
+    tree.reload.assert_called_once_with()
+    notes.logger.info.assert_called_once_with(
+        f"Moved Notes item {source} to {destination / source.name}."
+    )
+
+
+def test_moving_open_file_updates_editor_path_without_reloading_content(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    notes_root = tmp_path / "notes"
+    source = notes_root / "open.md"
+    source.parent.mkdir()
+    source.write_text("saved", encoding="utf-8")
+    destination = notes_root / "archive"
+    destination.mkdir()
+    viewer = MagicMock()
+    viewer.text = "unsaved edit"
+    notes = make_notes(viewer)
+    notes.current_file_path = source
+    notes.saved_content = "saved"
+    monkeypatch.setattr(
+        notes_module, "config", SimpleNamespace(notes_dir=notes_root)
+    )
+
+    notes.move_selected(source, destination)
+
+    assert notes.current_file_path == destination / source.name
+    assert notes.saved_content == "saved"
+    assert viewer.text == "unsaved edit"
+    viewer.load_text.assert_not_called()
+
+
+def test_move_action_keeps_notes_root_immutable(tmp_path: Path, monkeypatch) -> None:
+    notes_root = tmp_path / "notes"
+    notes_root.mkdir()
+    tree = MagicMock()
+    tree.cursor_node.data.path = notes_root
+    notes = make_notes(MagicMock(), tree)
+    monkeypatch.setattr(
+        notes_module, "config", SimpleNamespace(notes_dir=notes_root)
+    )
+
+    notes.action_move_selected()
+
+    notes.test_app.push_screen.assert_not_called()
+    notes.test_app.notify.assert_called_once_with(
+        "The Notes root folder cannot be moved.",
+        title="Move",
+        severity="warning",
+    )

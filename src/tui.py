@@ -1,5 +1,6 @@
 import asyncio
 import ctypes
+import importlib
 import os
 import platform
 from datetime import date, datetime
@@ -9,20 +10,12 @@ import psutil
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.css.query import NoMatches
+from textual.events import Key, MouseDown
 from textual.theme import Theme
 from textual.containers import Container, Horizontal, Vertical
+from textual.widget import Widget
 from textual.widgets import Button, ContentSwitcher, Footer, Label, ListItem, ListView, RichLog
-from src.views.calendar import CalendarView
 from src.views.home import Home
-from src.views.markdown_view import MarkdownPreview
-from src.views.scripts import Scripts
-from src.views.notes import Notes
-from src.views.my_projects import MyProjects
-from src.views.logs import Logs
-from src.views.health_checks import HealthChecks
-from src.views.bash import Bash
-from src.views.todos import Todos
-from src.views.utilities import Utilities
 from src.utils.logger import Logger
 from src.utils.config import config
 from src.utils.gamification import (
@@ -44,15 +37,13 @@ from src.utils.seasonal_theme import (
     SEASONAL_THEMES,
     is_theme_available,
 )
-from src.utils.themes import NETRUNNER_THEME
+from src.utils.themes import NETRUNNER_THEME, RETRO_THEME
+from src.utils.terminal_zoom import adjust_terminal_zoom
 from src.utils.addon_manager import AddonError, AddonManager, InstalledAddon
 from src.utils.update_checker import check_for_update
 from src.utils.update_dialog import UpdateDialog
 from src.utils.update_manager import ToolboxUpdater
 
-from src.views.settings import Settings
-from src.views.addons import Addons
-from src.views.addon_view import AddonView
 from src.version import APP_VERSION
 
 class ToolboxTUI(App):
@@ -74,20 +65,39 @@ class ToolboxTUI(App):
         10: "utilities-view",
         11: "addons-view",
     }
+    VIEW_IMPORTS = {
+        "bash-view": ("src.views.bash", "Bash"),
+        "todos-view": ("src.views.todos", "Todos"),
+        "calendar-view": ("src.views.calendar", "CalendarView"),
+        "scripts-view": ("src.views.scripts", "Scripts"),
+        "logs-view": ("src.views.logs", "Logs"),
+        "health-checkers-view": ("src.views.health_checks", "HealthChecks"),
+        "notes-view": ("src.views.notes", "Notes"),
+        "markdow-preview-view": ("src.views.markdown_view", "MarkdownPreview"),
+        "my-projects-view": ("src.views.my_projects", "MyProjects"),
+        "utilities-view": ("src.views.utilities", "Utilities"),
+        "addons-view": ("src.views.addons", "Addons"),
+        "addon-view": ("src.views.addon_view", "AddonView"),
+        "settings-view": ("src.views.settings", "Settings"),
+    }
     BINDINGS = [
         ("h", "select_view(0)", "Home"),
         ("b", "select_view(1)", "Bash"),
-        ("d", "select_view(2)", "TODO list"),
-        ("a", "select_view(3)", "Calendar"),
-        ("c", "select_view(4)", "Scripts"),
+        ("t", "select_view(2)", "TODO list"),
+        ("c", "select_view(3)", "Calendar"),
+        ("s", "select_view(4)", "Scripts"),
         ("l", "select_view(5)", "Logs"),
-        ("t", "select_view(6)", "Health Checkers"),
+        ("k", "select_view(6)", "Health Checkers"),
         ("n", "select_view(7)", "Notes"),
         ("m", "select_view(8)", "Markdown Viewer"),
         ("p", "select_view(9)", "My Projects"),
         ("u", "select_view(10)", "Utilities"),
         ("e", "select_settings", "Settings"),
         ("g", "select_view(11)", "Addons"),
+        ("ctrl+g", "focus_sidebar", "Focus sidebar"),
+        ("f2", "zoom_in", "Zoom in"),
+        ("f3", "zoom_out", "Zoom out"),
+        ("f4", "zoom_reset", "Reset zoom"),
         ("q", "quit", "Quit")
     ]
 
@@ -100,12 +110,15 @@ class ToolboxTUI(App):
         self._update_in_progress = False
         self._seasonal_timer = None
         self._runtime_timer = None
+        self._mounted_view_ids: set[str] = {"home-view"}
+        self._view_request_id: int = 0
         self._runtime_status_label: Label | None = None
         self._profile_status_button: Button | None = None
         self._process = psutil.Process()
         self._runtime_metrics_warning_logged = False
         self._battery_status_warning_logged = False
         self._decoration_row = 0
+        self._terminal_zoom_level = 0
         self.register_theme(
             Theme(
                 name=HALLOWEEN_THEME,
@@ -157,14 +170,37 @@ class ToolboxTUI(App):
                 dark=True,
             )
         )
+        self.register_theme(
+            Theme(
+                name=RETRO_THEME,
+                primary="#c0c0c0",
+                secondary="#a9a9a9",
+                accent="#f0f0f0",
+                foreground="#d3d3d3",
+                background="#000000",
+                surface="#000000",
+                panel="#000000",
+                boost="#252525",
+                warning="#d3d3d3",
+                error="#f0f0f0",
+                success="#bdbdbd",
+                dark=True,
+            )
+        )
 
     def compose(self) -> ComposeResult:
         """Create the main layout for the TUI."""
-        os_icon = {
-            "Linux": "\U0001F427 ",
-            "Darwin": "\U0001F34E ",
-            "Windows": "\U0001FA9F ",
-        }.get(platform.system(), " \u2753 ")
+        os_icon = (
+            {"Linux": "[L] ", "Darwin": "[M] ", "Windows": "[W] "}.get(
+                platform.system(), "[?] "
+            )
+            if config.theme == RETRO_THEME
+            else {
+                "Linux": "\U0001F427 ",
+                "Darwin": "\U0001F34E ",
+                "Windows": "\U0001FA9F ",
+            }.get(platform.system(), " \u2753 ")
+        )
 
         with Vertical(id="main-container"):
             with Horizontal(id="title-bar"):
@@ -226,6 +262,30 @@ class ToolboxTUI(App):
         return list_view
 
     def _sidebar_captions(self, theme_name: str | None) -> list[str]:
+        if theme_name == RETRO_THEME:
+            list_items = [
+                "> Home",
+                "$ Bash",
+                "[ ] TODO list",
+                "# Calendar",
+                "[.] Scripts",
+                "[=] Logs",
+                "[!] Health Checkers",
+                "[+] Notes",
+                "[*] Markdown Preview",
+                "[>] My Projects",
+                "[%] Utilities",
+                "[+] Addons",
+            ]
+            list_items.extend(
+                f"> {addon.name}"
+                if addon.available
+                else f"! {addon.name}"
+                for addon in self._addon_entries
+            )
+            list_items.extend(("[S] Settings", "[Q] Quit"))
+            return list_items
+
         halloween_active = theme_name == HALLOWEEN_THEME
         christmas_active = theme_name == CHRISTMAS_THEME
         home_icon = (
@@ -269,37 +329,15 @@ class ToolboxTUI(App):
 
     
     def _build_main_content(self) -> Container:
-        """Create the main content area."""
+        """Create Home immediately; other views are loaded on first use."""
         log = RichLog(id="log", highlight=True, markup=True, wrap=True)
         container = Container(
             ContentSwitcher(
                 Home(id="home-view"),
-                Scripts(logger=self.logger, id="scripts-view"),
-                Logs(logger=self.logger, id="logs-view"),
-                HealthChecks(logger=self.logger, id="health-checkers-view"),
-                Settings(logger=self.logger, id="settings-view"),
-                Notes(logger=self.logger, id="notes-view"),
-                MarkdownPreview(logger=self.logger, id="markdow-preview-view"),
-                MyProjects(logger=self.logger, id="my-projects-view"),
-                Bash(logger=self.logger, id="bash-view"),
-                Todos(logger=self.logger, store=self.todo_store, id="todos-view"),
-                Utilities(logger=self.logger, id="utilities-view"),
-                CalendarView(logger=self.logger, id="calendar-view"),
-                Addons(
-                    manager=self.addon_manager,
-                    logger=self.logger,
-                    on_change=self.refresh_addon_navigation,
-                    id="addons-view",
-                ),
-                AddonView(
-                    manager=self.addon_manager,
-                    logger=self.logger,
-                    id="addon-view",
-                ),
                 initial="home-view",
-                id="main-content-switcher"
+                id="main-content-switcher",
             ),
-            log
+            log,
         )
         return container
 
@@ -339,6 +377,14 @@ class ToolboxTUI(App):
             exclusive=True,
         )
 
+    def on_key(self, event: Key) -> None:
+        """Show focus styling after the user interacts with the keyboard."""
+        self.add_class("keyboard-mode")
+
+    def on_mouse_down(self, event: MouseDown) -> None:
+        """Hide keyboard focus styling after the user interacts with the mouse."""
+        self.remove_class("keyboard-mode")
+
     async def _check_for_updates(self) -> None:
         """Check GitHub in a background thread and update Home when needed."""
         try:
@@ -360,6 +406,10 @@ class ToolboxTUI(App):
         title = title_for_code(config.selected_title_code, level)
         if title is None:
             title = available_titles(0)[0]
+        if self.theme == RETRO_THEME:
+            label = Text(f"Level {level} - ")
+            label.append(title.name, style="#d3d3d3 bold")
+            return label
         return render_title_label(f"Level {level} - ", title)
 
     def _profile_tooltip(self) -> str:
@@ -474,6 +524,7 @@ class ToolboxTUI(App):
         halloween_active = theme_name == HALLOWEEN_THEME and is_theme_available(theme_name)
         christmas_active = theme_name == CHRISTMAS_THEME
         netrunner_active = theme_name == NETRUNNER_THEME
+        retro_active = theme_name == RETRO_THEME
         self.theme = theme_name
         if not self.is_mounted:
             return
@@ -501,12 +552,19 @@ class ToolboxTUI(App):
         else:
             self.remove_class("netrunner-theme")
 
+        if retro_active:
+            self.add_class("retro-theme")
+        else:
+            self.remove_class("retro-theme")
+
         title = "Toolbox TUI"
         if halloween_active:
             title = "\U0001F987 Toolbox TUI \U0001F383"
         elif christmas_active:
             title = "\U0001F36A Toolbox TUI \U00002603 "
         self.query_one("#app-title", Label).update(title)
+        self._update_profile_status()
+        self.query_one("#home-view", Home).apply_theme(theme_name)
         self._render_sidebar_labels(theme_name)
 
     def _render_sidebar_labels(self, theme_name: str) -> None:
@@ -540,6 +598,19 @@ class ToolboxTUI(App):
 
     def on_unmount(self) -> None:
         """Stop the seasonal animation when the app is closing."""
+        if self._terminal_zoom_level:
+            _level, sequence = adjust_terminal_zoom(
+                self._terminal_zoom_level,
+                -self._terminal_zoom_level,
+            )
+            writer = getattr(self._driver, "write", None)
+            if sequence is not None and callable(writer):
+                try:
+                    writer(sequence)
+                except OSError as error:
+                    self.logger.error(f"Could not restore the terminal font size: {error}")
+                else:
+                    self._terminal_zoom_level = 0
         if self._seasonal_timer is not None:
             self._seasonal_timer.stop()
             self._seasonal_timer = None
@@ -550,10 +621,7 @@ class ToolboxTUI(App):
     def show_markdown_preview(self, path: Path | None = None) -> None:
         """Switch the main content to the markdown viewer and load the selected file."""
         self.query_one("#sidebar-list", ListView).index = 8
-
-        switcher = self.query_one("#main-content-switcher", ContentSwitcher)
-        switcher.current = "markdow-preview-view"
-        self.query_one("#markdow-preview-view", MarkdownPreview).load_markdown(path)
+        self._request_view("markdow-preview-view", markdown_path=path)
     
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -596,6 +664,136 @@ class ToolboxTUI(App):
         if not self._update_in_progress:
             self.exit()
 
+    def action_focus_sidebar(self) -> None:
+        """Move keyboard focus to the sidebar navigation list."""
+        self.query_one("#sidebar-list", ListView).focus()
+
+    def _request_view(
+        self,
+        view_name: str,
+        *,
+        addon: InstalledAddon | None = None,
+        markdown_path: Path | None = None,
+    ) -> None:
+        """Show a mounted view or load it asynchronously on first use."""
+        self._view_request_id += 1
+        request_id = self._view_request_id
+        switcher = self.query_one("#main-content-switcher", ContentSwitcher)
+        if view_name in self._mounted_view_ids:
+            switcher.current = view_name
+            self._activate_view(
+                view_name,
+                switcher.query_one(f"#{view_name}"),
+                addon,
+                markdown_path,
+            )
+            return
+
+        self.run_worker(
+            self._load_view(view_name, request_id, addon, markdown_path),
+            name=f"load-{view_name}",
+            group="load-view",
+            exclusive=True,
+        )
+
+    async def _load_view(
+        self,
+        view_name: str,
+        request_id: int,
+        addon: InstalledAddon | None,
+        markdown_path: Path | None,
+    ) -> None:
+        module_path, class_name = self.VIEW_IMPORTS[view_name]
+        try:
+            module = await asyncio.to_thread(importlib.import_module, module_path)
+        except Exception as error:
+            if request_id == self._view_request_id:
+                self.logger.error(f"Could not load the {view_name} view: {error}")
+            return
+        if request_id != self._view_request_id:
+            return
+
+        view_class = getattr(module, class_name)
+        if view_name == "todos-view":
+            view = view_class(logger=self.logger, store=self.todo_store, id=view_name)
+        elif view_name == "addons-view":
+            view = view_class(
+                manager=self.addon_manager,
+                logger=self.logger,
+                on_change=self.refresh_addon_navigation,
+                id=view_name,
+            )
+        elif view_name == "addon-view":
+            view = view_class(manager=self.addon_manager, logger=self.logger, id=view_name)
+        else:
+            view = view_class(logger=self.logger, id=view_name)
+
+        switcher = self.query_one("#main-content-switcher", ContentSwitcher)
+        await switcher.add_content(view)
+        self._mounted_view_ids.add(view_name)
+        if request_id != self._view_request_id:
+            return
+        switcher.current = view_name
+        self._activate_view(view_name, view, addon, markdown_path)
+
+    def _activate_view(
+        self,
+        view_name: str,
+        view: Widget,
+        addon: InstalledAddon | None,
+        markdown_path: Path | None,
+    ) -> None:
+        if view_name == "addon-view" and addon is not None:
+            view.load_addon(addon)
+        elif view_name == "markdow-preview-view" and markdown_path is not None:
+            view.load_markdown(markdown_path)
+
+    def action_zoom_in(self) -> None:
+        """Increase the host terminal font when it supports xterm font operations."""
+        self._adjust_terminal_zoom(1)
+
+    def action_zoom_out(self) -> None:
+        """Decrease the host terminal font when it supports xterm font operations."""
+        self._adjust_terminal_zoom(-1)
+
+    def action_zoom_reset(self) -> None:
+        """Return the terminal font to its size when Toolbox started."""
+        if self._terminal_zoom_level == 0:
+            self.notify("Zoom is already at its original size.", title="Zoom")
+            return
+        self._adjust_terminal_zoom(-self._terminal_zoom_level)
+
+    def _adjust_terminal_zoom(self, steps: int) -> None:
+        next_level, sequence = adjust_terminal_zoom(self._terminal_zoom_level, steps)
+        if sequence is None:
+            boundary = "Maximum" if steps > 0 else "Minimum"
+            self.notify(f"{boundary} zoom reached.", title="Zoom", severity="warning")
+            return
+
+        driver = self._driver
+        writer = getattr(driver, "write", None)
+        if not callable(writer):
+            self.notify(
+                "This terminal session cannot change its font size.",
+                title="Zoom",
+                severity="warning",
+            )
+            return
+
+        try:
+            writer(sequence)
+        except OSError as error:
+            self.logger.error(f"Could not change the terminal font size: {error}")
+            self.notify(
+                "Could not change the terminal font size.",
+                title="Zoom",
+                severity="error",
+            )
+            return
+
+        self._terminal_zoom_level = next_level
+        self.refresh(layout=True)
+
     def _save_selected_title(self, selected_code: str | None) -> None:
         """Persist a title selected from the currently unlocked choices."""
         if selected_code is None:
@@ -613,7 +811,7 @@ class ToolboxTUI(App):
         self._update_profile_status()
 
     def action_select_view(self, view_id: int) -> None:
-        """Select a sidebar item and synchronously show its view."""
+        """Select a sidebar item and request its view."""
         if self._update_in_progress:
             return
         list_view = self.query_one("#sidebar-list")
@@ -633,26 +831,26 @@ class ToolboxTUI(App):
             self.exit()
             return
         if view_id == 12 + len(self._addon_entries):
-            self.query_one("#main-content-switcher", ContentSwitcher).current = "settings-view"
+            self._request_view("settings-view")
             return
         if view_id == 11:
-            self.query_one("#main-content-switcher", ContentSwitcher).current = "addons-view"
+            self._request_view("addons-view")
             return
         addon_index = view_id - 12
         if 0 <= addon_index < len(self._addon_entries):
             addon = self._addon_entries[addon_index]
-            self.query_one("#main-content-switcher", ContentSwitcher).current = "addon-view"
-            self.query_one("#addon-view", AddonView).load_addon(addon)
+            self._request_view("addon-view", addon=addon)
             return
         view_name = self.VIEW_IDS.get(view_id)
         if view_name is not None:
-            self.query_one("#main-content-switcher", ContentSwitcher).current = view_name
+            self._request_view(view_name)
 
     async def refresh_addon_navigation(self) -> None:
         """Refresh Addon tabs after installation or removal."""
         switcher = self.query_one("#main-content-switcher", ContentSwitcher)
-        addon_view = self.query_one("#addon-view", AddonView)
-        active_addon_id = addon_view.addon_id if switcher.current == "addon-view" else None
+        active_addon_id = None
+        if switcher.current == "addon-view" and "addon-view" in self._mounted_view_ids:
+            active_addon_id = switcher.query_one("#addon-view").addon_id
         try:
             self._addon_entries = self.addon_manager.list_installed()
         except AddonError as error:
