@@ -18,7 +18,6 @@ class Bash(Static):
         super().__init__(**kwargs)
         self.logger = logger
         self.session: BashSession | None = None
-        self._opened = False
         self._session_error: str | None = None
 
     class SessionEvent(Message):
@@ -35,16 +34,16 @@ class Bash(Static):
             yield Button("Stop session", id="bash-stop", variant="error", disabled=True)
         yield Static(
             "Ctrl+C: interrupt · Tab: complete · ↑/↓: history · "
-            "Shift+PgUp/PgDn: scroll · Ctrl+G: sidebar",
+            "Shift+↑/↓: scroll · Shift+PgUp/PgDn: page · "
+            "Space: next page in pagers · Ctrl+G: sidebar",
             id="bash-subtitle",
         )
-        yield Static("Open Bash to start a session.", id="bash-status", markup=False)
+        yield Static("Select New session to start Bash.", id="bash-status", markup=False)
         yield BashTerminal(id="bash-terminal")
 
     def on_show(self) -> None:
-        if not self._opened:
-            self._opened = True
-            self.start_session()
+        if self.session is None:
+            self.call_after_refresh(self.query_one("#bash-start", Button).focus)
         else:
             self.call_after_refresh(self.query_one(BashTerminal).focus)
 

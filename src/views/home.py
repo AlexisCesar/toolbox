@@ -31,21 +31,13 @@ INSTRUCTIONS = """[bold]Select an option from the sidebar to get started.[/bold]
 
 First time using the Toolbox? Configure your directories, log folders, health checks, theme and more on the [bold #5f5fff]Settings[/bold #5f5fff] tab.
 
-Use Settings → Configuration to export or import settings. The private subscription URL is included only when you select the Calendar group.
-
 [bold]Tips:[/bold]
 
 - Need to copy something from the screen such as logs? Hold down the [bold #5f5fff]SHIFT[/bold #5f5fff] key to select text from anywhere on the screen.
 
-- Enable [bold #5f5fff]Vim motions[/bold #5f5fff] in Scripts or Notes for NORMAL, INSERT, and VISUAL modes. Use :w, :q, :wq, and :set rnu in the command line.
-
 - Generating a [u]scripts configuration file[/u] through the [bold #5f5fff]Settings[/bold #5f5fff] tab enable script parameter history. Trust me, it's very helpful!
 
-- Completing an [bold #5f5fff]item[/bold #5f5fff] in the [bold #5f5fff]Tasks[/bold #5f5fff] tab will also complete its subtasks.
-
 - Click your level and title in the top-left corner to choose a title you have unlocked.
-
-- Daily logins build an experience streak. Running scripts, opening notes or logs, completing TODOs, and changing the theme also grant XP.
 
 - \U0001F41E Found an issue or have a feature request? Please submit it on our [link="https://github.com/AlexisCesar/toolbox/issues"]GitHub repository[/link].
 """

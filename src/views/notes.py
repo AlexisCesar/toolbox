@@ -146,9 +146,14 @@ class Notes(Static):
                     on_command_changed=self._update_vim_command,
                     on_command_submitted=self._execute_vim_command,
                     on_command_result=self._show_vim_result,
+                    on_save=self.action_save_file,
                 )
                 with Vertical(id="notes-vim-sidebar"):
-                    yield Checkbox("Vim motions", id="notes-vim-toggle")
+                    yield Checkbox(
+                        "Vim motions",
+                        value=config.vim_motions_enabled,
+                        id="notes-vim-toggle",
+                    )
                     yield Static("", id="notes-vim-mode", markup=False)
                     yield Static("", id="notes-vim-command", markup=False)
                     yield Static("", id="notes-vim-status", markup=False)
@@ -166,6 +171,11 @@ class Notes(Static):
     def on_show(self) -> None:
         self.action_refresh_folder(silent=True)
 
+    def on_mount(self) -> None:
+        self.query_one("#viewer", VimTextArea).vim_motions.set_enabled(
+            config.vim_motions_enabled
+        )
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id
         action_name = self.BUTTON_ACTIONS.get(button_id)
@@ -175,6 +185,13 @@ class Notes(Static):
     @on(Checkbox.Changed, "#notes-vim-toggle")
     def on_vim_toggle_changed(self, event: Checkbox.Changed) -> None:
         editor = self.query_one("#viewer", VimTextArea)
+        try:
+            config.update("ui", "vim_motions_enabled", event.value)
+        except (OSError, ValueError) as error:
+            self.logger.error(f"Could not save Vim motions preference: {error}")
+            self._show_vim_result("Could not save Vim motions preference")
+            event.checkbox.value = config.vim_motions_enabled
+            return
         editor.vim_motions.set_enabled(event.value)
         editor.focus()
 

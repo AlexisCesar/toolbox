@@ -15,6 +15,19 @@ class VersionChanges(TypedDict, total=False):
 APP_VERSION = "0.6.1"
 
 CHANGELOG: dict[str, VersionChanges] = {
+    "0.6.2": {
+        "added": [
+            "Bash scrollback navigation with Shift+Up/Down and Shift+PageUp/PageDown.",
+            "Counted and visual Vim motions, character search, bracket matching, direct line jumps, and redo.",
+        ],
+        "changed": [
+            "Bash sessions start only when New session is selected.",
+            "Vim motions preference is shared by Notes and Scripts and saved in the user configuration; Notes supports Ctrl+S saving.",
+        ],
+        "fixed": [
+            "Private ANSI graphic-rendition sequences no longer crash the embedded Bash terminal.",
+        ],
+    },
     "0.6.1": {
         "date": "2026-11-24",
         "fixed": [

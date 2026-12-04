@@ -169,6 +169,11 @@ class Config:
         return bool(self._data["ui"].get("enable_all_seasonal_themes", False))
 
     @property
+    def vim_motions_enabled(self) -> bool:
+        """Whether Vim motions are enabled by default in text editors."""
+        return bool(self._data["ui"].get("vim_motions_enabled", False))
+
+    @property
     def script_timeout(self) -> float:
         return float(self._data["scripts"]["timeout"])
 
@@ -531,7 +536,11 @@ def _validate_transfer_section(section: str, value: object) -> None:
     elif section == "ui":
         if not isinstance(value.get("theme"), str):
             raise ValueError("The 'ui' section must contain a text theme name.")
-        for key in ("todo_startup_notification", "enable_all_seasonal_themes"):
+        for key in (
+            "todo_startup_notification",
+            "enable_all_seasonal_themes",
+            "vim_motions_enabled",
+        ):
             if key in value and not isinstance(value[key], bool):
                 raise ValueError(f"The 'ui.{key}' setting must be boolean.")
     elif section == "logs":

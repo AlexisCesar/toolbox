@@ -34,8 +34,9 @@ def test_settings_transfer_button_opens_the_matching_dialog(
     assert dialog.operation == operation
 
 
-def test_home_guidance_explains_how_to_transfer_settings() -> None:
+def test_home_guidance_keeps_first_run_setup_instructions() -> None:
     instructions = Home().instructions()
 
-    assert "Settings → Configuration" in instructions
-    assert "private subscription URL" in instructions
+    assert "Select an option from the sidebar to get started." in instructions
+    assert "Configure your directories" in instructions
+    assert "Settings" in instructions

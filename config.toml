@@ -8,6 +8,7 @@ theme = "textual-dark"
 todo_startup_notification = true
 # Set true to make all seasonal themes selectable throughout the year.
 enable_all_seasonal_themes = false
+vim_motions_enabled = false
 
 [gamification]
 experience = 0

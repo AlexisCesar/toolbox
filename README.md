@@ -69,6 +69,8 @@ The checked-in `config.toml` provides the initial defaults.
 - **Seasonal themes:** themes are available in Settings during their calendar
   periods. For development, set `ui.enable_all_seasonal_themes = true` in
   `config.toml` to show them year-round.
+- **Vim motions:** the Notes and Scripts editor toggles share a preference saved
+  as `ui.vim_motions_enabled` in `config.override.toml`.
 
 ## Calendar
 
@@ -92,11 +94,13 @@ or save event data to disk.
 
 ## Bash view
 
-The Bash tab starts a persistent session in the directory where Toolbox was
-launched. Commands, variables, aliases, history, and tab completion remain
-available as you move between views. Use `Ctrl+C` to interrupt a command,
-`Ctrl+D` or `exit` to end the session, and `Ctrl+G` to return focus to the
-sidebar.
+The Bash tab waits for you to select **New session** before starting a shell.
+Commands, variables, aliases, history, and tab completion remain available as
+you move between views. Use `Ctrl+C` to interrupt a command, `Ctrl+D` or `exit`
+to end the session, `Shift+Up` / `Shift+Down` to scroll one line, and
+`Shift+PageUp` / `Shift+PageDown` to scroll one screen. Plain arrow keys are
+sent to Bash and interactive programs. In pagers such as `less`, press
+`Space` to advance one page. `Ctrl+G` returns focus to the sidebar.
 
 On Windows, Toolbox detects common Git for Windows Bash locations. Set
 `TOOLBOX_BASH` to the full executable path to use a custom installation.
